@@ -52,6 +52,10 @@ uint32_t dev_playout_target_ms(const dev_playout_t *playout);
 bool dev_playout_should_start(dev_playout_t *playout, uint32_t queued_ms,
                               uint32_t queued_slots, uint32_t capacity,
                               uint32_t now_ms);
+/* Set a different timeout floor while preserving the target and capacity checks. */
+bool dev_playout_should_start_with_timeout(dev_playout_t *playout, uint32_t queued_ms,
+                                           uint32_t queued_slots, uint32_t capacity,
+                                           uint32_t now_ms, uint32_t timeout_ms);
 void dev_playout_started(dev_playout_t *playout);
 
 #endif

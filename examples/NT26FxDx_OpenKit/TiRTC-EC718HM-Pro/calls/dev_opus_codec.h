@@ -15,6 +15,10 @@
  * reset and destroy run only with both workers and RX producers quiescent. */
 typedef struct { void *encoder; void *decoder; } calls_dev_opus_context_t;
 #define CALLS_DEV_OPUS_CONTEXT_INIT { NULL, NULL }
+#if TIRTC_F9_DEV_VIDEO_AUDIO
+int calls_dev_opus_set_video_complexity(calls_dev_opus_context_t *context);
+#endif
+
 int calls_dev_opus_init(calls_dev_opus_context_t *context);
 void calls_dev_opus_reset(calls_dev_opus_context_t *context);
 void calls_dev_opus_deinit(calls_dev_opus_context_t *context);

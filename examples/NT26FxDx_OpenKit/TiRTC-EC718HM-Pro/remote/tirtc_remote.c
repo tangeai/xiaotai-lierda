@@ -34,7 +34,7 @@ static liot_task_t s_task;
 static bool s_creating, s_available, s_adopting, s_owned;
 static remote_phase_t s_phase;
 static tirtc_conn_t s_connection;
-static uint32_t s_generation, s_started, s_close_at, s_last_publish, s_rx_at;
+static uint32_t s_generation, s_started, s_close_at, s_last_publish, s_rx_at, s_idle_at;
 static bool s_stop, s_remote_end, s_audio_started, s_video_started, s_disconnect_sent;
 static bool s_microphone=true, s_speaker=true, s_camera=true;
 static bool s_audio_subscribed, s_video_subscribed, s_remote_audio=true, s_rx_seen;
@@ -160,7 +160,11 @@ static void connection_error(tirtc_conn_t connection,int error)
 {
     liot_rtos_enter_critical();
     if (matches(connection)) {
-        s_error=error ? error : REMOTE_ERROR; s_remote_end=true; s_stop=true;
+        /* H5 can close through the SDK's error callback. A close request
+         * must leave any previously latched fault intact. */
+        if (error!=TIRTC_E_CONN_REMOTECLOSE && !s_error)
+            s_error=error ? error : REMOTE_ERROR;
+        s_remote_end=true; s_stop=true;
         (void)apply_controls_locked();
     }
     liot_rtos_exit_critical();
@@ -179,7 +183,7 @@ static void audio_received(tirtc_conn_t connection,const TIRTCFRAMEINFO *frame,v
         (frame->flags!=TIRTC_AUDIOSAMPLE_8K16B1C && frame->flags!=TIRTC_AUDIOSAMPLE_16K16B1C)) return;
     liot_rtos_enter_critical();
     if (matches(connection) && s_phase==R_ACTIVE && s_owned) {
-        generation=s_generation; s_rx_seen=true; s_rx_at=now();
+        generation=s_generation; s_rx_seen=true; s_rx_at=s_idle_at=now();
     }
     liot_rtos_exit_critical();
     if (generation) calls_audio_receive(OWNER,generation,frame,data);
@@ -195,7 +199,11 @@ static int subscribe_audio(tirtc_conn_t connection,uint8_t stream)
 static void unsubscribe_audio(tirtc_conn_t connection,uint8_t stream)
 {
     liot_rtos_enter_critical();
-    if (matches(connection) && stream==10U) { s_audio_subscribed=false; s_dirty=true; (void)apply_controls_locked(); }
+    if (matches(connection) && stream==10U && s_audio_subscribed) {
+        s_audio_subscribed=false; s_dirty=true;
+        if (!s_video_subscribed) s_idle_at=now();
+        (void)apply_controls_locked();
+    }
     liot_rtos_exit_critical();
 }
 static int subscribe_video(tirtc_conn_t connection,uint8_t stream)
@@ -213,7 +221,11 @@ static int subscribe_video(tirtc_conn_t connection,uint8_t stream)
 static void unsubscribe_video(tirtc_conn_t connection,uint8_t stream)
 {
     liot_rtos_enter_critical();
-    if (matches(connection) && stream==11U) { s_video_subscribed=false; s_dirty=true; (void)apply_controls_locked(); }
+    if (matches(connection) && stream==11U && s_video_subscribed) {
+        s_video_subscribed=false; s_dirty=true;
+        if (!s_audio_subscribed) s_idle_at=now();
+        (void)apply_controls_locked();
+    }
     liot_rtos_exit_critical();
 }
 static void command_received(tirtc_conn_t connection,uint32_t word,const void *data,uint32_t length)
@@ -312,7 +324,7 @@ static void start_media(void)
             ((s_generation & 0xffffU)<<16)|LIVE_REQ_AUDIO,&request,1U);
     liot_trace("[LIVE42] request talkback=%d; up=10 ALAW8k + 11 MJPEG; down=10/14 ALAW8k/16k\r\n",result);
     liot_rtos_enter_critical();
-    if (!s_stop) { s_phase=R_ACTIVE; s_started=now(); s_dirty=true; }
+    if (!s_stop) { s_phase=R_ACTIVE; s_started=s_idle_at=now(); s_dirty=true; }
     liot_rtos_exit_critical();
 }
 static void step(void)
@@ -346,10 +358,11 @@ static void step(void)
     }
     result=calls_audio_step(OWNER,s_generation);
     if (result) { begin_close(result); return; }
-    /* Bound a connected client that never subscribes or sends audio. */
+    /* Release the live session after 30 seconds without a subscriber
+     * or fresh talkback, even if the transport is still connected. */
     liot_rtos_enter_critical();
-    if (!s_audio_subscribed && !s_video_subscribed && !s_rx_seen &&
-        (uint32_t)(now()-s_started)>=REMOTE_IDLE_MS && !s_stop) {
+    if (!s_audio_subscribed && !s_video_subscribed &&
+        (uint32_t)(now()-s_idle_at)>=REMOTE_IDLE_MS && !s_stop) {
         s_stop=true; s_error=REMOTE_ERROR;
         (void)apply_controls_locked();
     }

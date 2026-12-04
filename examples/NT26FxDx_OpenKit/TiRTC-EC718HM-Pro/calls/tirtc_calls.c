@@ -9,6 +9,7 @@
 #include "../group/tirtc_group.h"
 #endif
 #include "../video/tirtc_video.h"
+#include "../network/tirtc_network.h"
 #include "../platform/json_guard.h"
 #include "liot_os.h"
 #include "liot_log.h"
@@ -24,6 +25,10 @@
 #define PENDING_CANCEL_COUNT 4U
 #define JOB_COUNT 2U
 #define CLEANUP_LIMIT 15000U
+#define DEV_CONFIRM_MAX_TX 3U
+#define DEV_CONFIRM_RETRY_LIMIT_MS 2000U
+#define DEV_CONFIRM_FIRST_RETRY_MS 250U
+#define DEV_CONFIRM_NEXT_RETRY_MS 500U
 /* Only the control task changes phases. Callback fields are latched under the
  * same critical section used by control when closing/adopting an attempt. */
 typedef enum { C_IDLE,C_OWNER,C_DIAL,C_RING,C_WX_NOTIFY,C_CONNECT,
@@ -58,6 +63,12 @@ static uint8_t s_av_focus_saved_priority;
 #endif
 static int s_connect_error,s_lost,s_final_error;
 static tirtc_conn_t s_connection,s_dev_confirmed;
+static struct {
+ tirtc_conn_t connection;
+ uint32_t session,generation,started,due;
+ uint8_t attempts;
+ bool subscribed;
+} s_dev_confirm_tx;
 static char s_confirm[192],s_room[129],s_answer_room[129],s_call_id[65],s_self[64];
 static struct {char room[129],call_id[65];} s_pending_cancels[PENDING_CANCEL_COUNT];
 static unsigned s_pending_cancel_next;
@@ -66,6 +77,7 @@ static demo_tirtc_owner_e s_owner;
 static demo_binding_service_context_t s_context,s_profile_context;
 static bool s_profile_valid,s_profile_pending;
 static uint32_t s_profile_retry;
+static bool s_profile_backoff;
 static tirtc_contact_t s_contact,s_pending_contact;
 static bool s_pending_video;
 static calls_proto_event_t s_invite;
@@ -75,6 +87,7 @@ static uint32_t s_event_drops;
 static char s_wx_closed_room[129],s_wx_closed_call[65];
 static demo_binding_service_context_t s_wx_closed_context;
 static uint32_t s_wx_tombstone_until,s_wx_unassociated_until;
+static bool s_wx_tombstone_active,s_wx_unassociated_active;
 #if TIRTC_CALL_MEDIA_DIAGNOSTICS
 #define CALL_SDK_REPORT_MS 10000U
 typedef struct {
@@ -240,12 +253,28 @@ static int accepted(tirtc_conn_t conn)
 }
 static void connection_error(tirtc_conn_t conn,int error){liot_rtos_enter_critical();if(callback_current(conn))s_lost=error?error:CALL_ERROR;liot_rtos_exit_critical();}
 static void disconnected(tirtc_conn_t conn){connection_error(conn,CALL_ERROR);}
+/* The caller has already matched the active native connection. Ignore empty
+ * or unrelated streams and callbacks arriving after a terminal event. */
+static void note_call_rx(const TIRTCFRAMEINFO *frame, const void *data, bool video)
+{
+ if(s_stop_requested||s_lost||!frame||!data||!frame->length)return;
+ if(s_ui.type!=TIRTC_CALL_VIDEO){
+  /* Device voice uses the same live route as video. Only a supported
+   * nonempty Opus packet from the active device audio stream is evidence. */
+  if(s_ui.type!=TIRTC_CALL_AUDIO||s_ui.wechat||video||frame->media!=TIRTC_AUDIO_OPUS||
+     frame->flags!=TIRTC_AUDIOSAMPLE_16K16B1C||frame->length>1275U)return;
+ }
+ unsigned stream=s_ui.wechat?0U:10U;
+ if(video ? (frame->stream_id==stream+1U&&frame->media==TIRTC_VIDEO_JPEG) :
+            (frame->stream_id==stream&&TIRTC_IS_AUDIO(frame->media)))
+  tirtc_network_note_call_rx(s_context.route_generation,s_context.sim_id);
+}
 static void audio_received(tirtc_conn_t conn,const TIRTCFRAMEINFO*frame,void*data)
 {
  uint32_t generation=0;demo_tirtc_owner_e owner=DEMO_TIRTC_OWNER_NONE;
  liot_rtos_enter_critical();
  if(callback_current(conn)){
-  if(s_phase==C_ACTIVE){generation=s_generation;owner=s_owner;}
+  if(s_phase==C_ACTIVE){generation=s_generation;owner=s_owner;if(generation)note_call_rx(frame,data,false);}
 #if TIRTC_CALL_MEDIA_DIAGNOSTICS
   call_sdk_rx_observe(&s_sdk_media.audio,generation!=0,frame,data);
   if(generation)call_sdk_audio_pts(frame,data);
@@ -260,6 +289,7 @@ static void video_received(tirtc_conn_t conn,const TIRTCFRAMEINFO*frame,void*dat
  liot_rtos_enter_critical();
  if(callback_current(conn)){
   if(s_phase==C_ACTIVE&&s_ui.type==TIRTC_CALL_VIDEO)generation=s_generation;
+  if(generation)note_call_rx(frame,data,true);
 #if TIRTC_CALL_MEDIA_DIAGNOSTICS
   call_sdk_rx_observe(&s_sdk_media.video,generation!=0,frame,data);
   if(generation)call_sdk_video_pts(frame,data);
@@ -268,12 +298,30 @@ static void video_received(tirtc_conn_t conn,const TIRTCFRAMEINFO*frame,void*dat
  liot_rtos_exit_critical();
  if(generation)tirtc_video_receive(generation,frame,data);
 }
+#if TIRTC_F9_DEV_VIDEO_AUDIO
+bool tirtc_calls_device_video_session(uint32_t generation)
+{
+    bool active;
+    liot_rtos_enter_critical();
+    active=generation && s_generation==generation && s_owner==DEMO_TIRTC_OWNER_DEV_CHAT &&
+           s_owned && !s_stop_requested && !s_ui.wechat && s_ui.type==TIRTC_CALL_VIDEO;
+    liot_rtos_exit_critical();
+    return active;
+}
+#include "device_audio_capability.inc"
+#else
+#define dev_audio_cap_received(conn,word,data,length) ((void)0)
+#define dev_audio_cap_begin() ((void)0)
+#define dev_audio_cap_poll() ((void)0)
+#define dev_audio_cap_end() ((void)0)
+#endif
 static bool is_command(uint32_t word,uint16_t command){return word==command||(word&0xffffU)==command||(word&0x7fffU)==command;}
 static void command_received(tirtc_conn_t conn,uint32_t word,const void*data,uint32_t length)
 {
  liot_rtos_enter_critical();
  if(s_callbacks&&s_owned&&s_phase==C_CONNECT&&s_ui.wechat&&!s_connection&&conn){s_connection=conn;}
  if(callback_current(conn)){
+  dev_audio_cap_received(conn,word,data,length);
   if(is_command(word,0x2001)){s_remote_end=true;s_stop_requested=true;}
   else if(is_command(word,0x2000)&&(length||s_ui.wechat||s_ui.incoming)&&length<sizeof(s_confirm)&&(!length||(data&&!memchr(data,0,length)))){
    if(length){memcpy(s_confirm,data,length);}s_confirm[length]=0;s_confirm_length=length;s_confirm_pending=true;
@@ -289,7 +337,16 @@ static bool can_subscribe_locked(tirtc_conn_t conn)
         (s_phase==C_DIAL&&!s_ui.wechat&&!s_ui.incoming&&!s_stop_requested));
 }
 static int subscribe_audio(tirtc_conn_t conn,uint8_t stream)
-{bool ok;liot_rtos_enter_critical();ok=can_subscribe_locked(conn)&&stream==(s_ui.wechat?0U:10U);liot_rtos_exit_critical();return ok?0:-1;}
+{
+ bool ok;
+ liot_rtos_enter_critical();
+ ok=can_subscribe_locked(conn)&&stream==(s_ui.wechat?0U:10U);
+ if(ok&&s_dev_confirm_tx.attempts&&s_dev_confirm_tx.connection==conn&&
+    s_dev_confirm_tx.session==s_session&&s_dev_confirm_tx.generation==s_generation)
+  s_dev_confirm_tx.subscribed=true;
+ liot_rtos_exit_critical();
+ return ok?0:-1;
+}
 static int subscribe_video(tirtc_conn_t conn,uint8_t stream)
 {bool ok;liot_rtos_enter_critical();ok=can_subscribe_locked(conn)&&s_ui.type==TIRTC_CALL_VIDEO&&stream==(s_ui.wechat?1U:11U);liot_rtos_exit_critical();return ok?0:-1;}
 static const demo_tirtc_listener_t s_listener={.on_conn_accepted=accepted,.on_conn_error=connection_error,.on_disconnected=disconnected,
@@ -395,6 +452,7 @@ static void begin_close_from(int error,bool remote,const char *source)
  liot_rtos_enter_critical();previous=s_phase;session=s_session;generation=s_generation;video_started=s_video_started;
  s_callbacks=false;s_phase=C_CLOSING;s_stop_requested=true;s_remote_end|=remote;remote_end=s_remote_end;
  s_final_error=error;s_cleanup_at=tick();s_cleanup_next=tick();liot_rtos_exit_critical();
+ dev_audio_cap_end();
 #if TIRTC_CALL_MEDIA_DIAGNOSTICS
  call_sdk_media_report(true);
 #endif
@@ -405,12 +463,15 @@ static void begin_close_from(int error,bool remote,const char *source)
   (unsigned long)session,(unsigned)previous,error,remote_end?1U:0U,source,
   video_started?1U:0U,(video.generation==generation&&video.active)?1U:0U,
   video.generation==generation?video.error:0,(unsigned long)liot_xPortGetFreeHeapSize());
- if(s_ui.wechat){copy(s_wx_closed_room,sizeof(s_wx_closed_room),s_room);copy(s_wx_closed_call,sizeof(s_wx_closed_call),s_call_id);s_wx_closed_context=s_context;s_wx_tombstone_until=tick()+60000U;
-  if(!s_ui.incoming&&!s_invite.room[0])s_wx_unassociated_until=tick()+30000U;
+ if(s_ui.wechat){copy(s_wx_closed_room,sizeof(s_wx_closed_room),s_room);copy(s_wx_closed_call,sizeof(s_wx_closed_call),s_call_id);s_wx_closed_context=s_context;
+  s_wx_tombstone_active=true;s_wx_tombstone_until=tick()+60000U;
+  if(!s_ui.incoming&&!s_invite.room[0]){s_wx_unassociated_active=true;s_wx_unassociated_until=tick()+30000U;}
  }
  if(s_video_started)tirtc_video_stop(s_generation);
- /* stop closes capture admission immediately; completion is fenced below. */
- (void)calls_audio_stop(s_owner,s_generation);
+ /* Close capture admission now. The audio worker can finish the HAL
+  * independently of HTTP without holding the call-control task. */
+ if(calls_audio_defer_stop(s_owner,s_generation)==CALLS_AUDIO_STOP_NO_WORKER)
+  (void)calls_audio_stop(s_owner,s_generation);
  s_end_pending=!s_remote_end;
  publish(TIRTC_CALL_CLOSING,"正在结束通话",error);
 }
@@ -455,6 +516,7 @@ static int new_call(const tirtc_contact_t*contact,bool video,const mqtt_event_t*
  if(!call_admission_locked(&admission)){liot_rtos_exit_critical();return CALL_ERROR;}
  if(!++s_next_session){++s_next_session;}s_session=s_next_session;s_contact=*contact;s_context=contact->context;
  s_owner=contact->wechat?DEMO_TIRTC_OWNER_WECHAT:DEMO_TIRTC_OWNER_DEV_CHAT;s_phase=C_OWNER;s_phase_at=tick();
+ memset(&s_dev_confirm_tx,0,sizeof(s_dev_confirm_tx));
  s_generation=0;s_connection=s_dev_confirmed=NULL;s_owned=s_callbacks=s_connect_done=s_peer_answered=s_confirm_pending=false;
 #if TIRTC_CALL_MEDIA_DIAGNOSTICS
  memset(&s_sdk_media,0,sizeof(s_sdk_media));
@@ -486,6 +548,10 @@ static bool wx_matches(const calls_proto_event_t*e)
 static void process_events(void)
 {
  unsigned i;demo_binding_snapshot_t binding;demo_binding_get_snapshot(&binding);
+ /* Retire short windows even when there are no invitations. A stale deadline
+  * changes sign again after half a tick cycle. */
+ if(s_wx_tombstone_active&&due(s_wx_tombstone_until))s_wx_tombstone_active=false;
+ if(s_wx_unassociated_active&&due(s_wx_unassociated_until))s_wx_unassociated_active=false;
  for(i=0;i<EVENT_COUNT-1U;i++){
   mqtt_event_t*e=&s_events[i];bool ready,cancelled,deferred=false;
   liot_rtos_enter_critical();ready=e->used==1;cancelled=e->cancelled;liot_rtos_exit_critical();if(!ready)continue;
@@ -495,7 +561,7 @@ static void process_events(void)
     bool same_room=s_phase!=C_IDLE&&same_context&&s_room[0]&&!strcmp(s_room,e->event.room);
     bool outgoing_wx=same_context&&s_ui.wechat&&!s_ui.incoming&&e->event.wechat&&
         (s_phase==C_DIAL||s_phase==C_WX_NOTIFY)&&wx_matches(&e->event);
-    bool closed_wx=e->event.wechat&&!due(s_wx_tombstone_until)&&context_equal(&e->context,&s_wx_closed_context)&&
+    bool closed_wx=e->event.wechat&&s_wx_tombstone_active&&context_equal(&e->context,&s_wx_closed_context)&&
         ((s_wx_closed_room[0]&&!strcmp(s_wx_closed_room,e->event.room))||
          (s_wx_closed_call[0]&&e->event.call_id[0]&&!strcmp(s_wx_closed_call,e->event.call_id)));
     if(same_room){}
@@ -503,7 +569,7 @@ static void process_events(void)
     else if(outgoing_wx&&!s_stop_requested&&!s_invite.room[0]){
      /* Wait for the HTTP call ID before accepting a keyed invitation. */
      if(s_phase==C_DIAL&&!s_call_id[0]&&e->event.call_id[0])deferred=true;
-     else if(!due(s_wx_unassociated_until)&&(!s_call_id[0]||!e->event.call_id[0])){deferred=!reject_event(e,7);if(!deferred)begin_close(CALL_RETRY,false);}
+     else if(s_wx_unassociated_active&&(!s_call_id[0]||!e->event.call_id[0])){deferred=!reject_event(e,7);if(!deferred)begin_close(CALL_RETRY,false);}
      else{
       s_invite=e->event;
       liot_rtos_enter_critical();copy(s_room,sizeof(s_room),e->event.room);
@@ -577,6 +643,45 @@ static void process_job(void)
 }
 static bool escaped_zero(const char*text)
 {size_t i;for(i=0;text[i];i++)if(text[i]=='\\'){i++;if(!text[i]||!strncmp(text+i,"u0000",5))return true;}return false;}
+static int send_device_confirmation(void)
+{
+ char json[160];
+ int length=snprintf(json,sizeof(json),"{\"room_id\":\"%s\"}",s_room);
+ if(length<0||(size_t)length>=sizeof(json))return CALL_ERROR;
+ return demo_tirtc_send_command(s_owner,s_generation,0x2000,json,(uint32_t)length);
+}
+static void begin_device_confirmation(void)
+{
+ /* Arm before sending so a fast audio subscription cannot miss its fence. */
+ liot_rtos_enter_critical();
+ s_dev_confirm_tx.connection=s_connection;
+ s_dev_confirm_tx.session=s_session;
+ s_dev_confirm_tx.generation=s_generation;
+ s_dev_confirm_tx.started=tick();
+ s_dev_confirm_tx.due=s_dev_confirm_tx.started+DEV_CONFIRM_FIRST_RETRY_MS;
+ s_dev_confirm_tx.attempts=1;
+ s_dev_confirm_tx.subscribed=false;
+ liot_rtos_exit_critical();
+}
+static void retry_device_confirmation(void)
+{
+ bool send=false;
+ liot_rtos_enter_critical();
+ const uint32_t now=tick();
+ if(s_phase==C_ACTIVE&&s_owner==DEMO_TIRTC_OWNER_DEV_CHAT&&s_ui.incoming&&
+    !s_ui.wechat&&s_room_owned&&!s_stop_requested&&!s_lost&&s_owned&&s_connection&&
+    s_dev_confirm_tx.connection==s_connection&&s_dev_confirm_tx.session==s_session&&
+    s_dev_confirm_tx.generation==s_generation&&s_dev_confirm_tx.attempts<DEV_CONFIRM_MAX_TX&&
+    !s_dev_confirm_tx.subscribed&&now-s_dev_confirm_tx.started<DEV_CONFIRM_RETRY_LIMIT_MS&&
+    (int32_t)(now-s_dev_confirm_tx.due)>=0){
+  ++s_dev_confirm_tx.attempts;
+  s_dev_confirm_tx.due=now+DEV_CONFIRM_NEXT_RETRY_MS;
+  send=true;
+ }
+ liot_rtos_exit_critical();
+ /* A failed best-effort resend does not end a possibly connected peer. */
+ if(send)(void)send_device_confirmation();
+}
 static void process_confirmation(void)
 {
  char text[sizeof(s_confirm)];bool pending;uint32_t length;tirtc_conn_t connection;
@@ -642,7 +747,7 @@ static void activate(void)
  demo_tirtc_get_transport_send_error_stats(&s_sdk_media.transport_start);
  s_sdk_media.active=true;
 #endif
- set_phase(C_ACTIVE);publish(TIRTC_CALL_CONNECTED,"通话中",0);
+ set_phase(C_ACTIVE);dev_audio_cap_begin();publish(TIRTC_CALL_CONNECTED,"通话中",0);
 }
 static void cleanup_step(void)
 {
@@ -658,19 +763,28 @@ static void cleanup_step(void)
   if(!s_remote_end&&s_connection){const char*reason="{\"reason\":1}";(void)demo_tirtc_send_command(s_owner,s_generation,0x2001,reason,(uint32_t)strlen(reason));}
   s_hangup_sent=true;
  }
- /* HTTP may already have created a room when cancellation arrived. Wait for
-  * the immutable job response, then cancel exactly that room before reuse. */
- liot_rtos_enter_critical();pending=s_jobs[0].used!=0;liot_rtos_exit_critical();if(pending)return;
- if(s_end_pending&&!s_end_queued){
+ /* A late dial can still create a room. Reconcile its immutable job before
+  * RTC owner reuse, while local media stops independently. */
+ liot_rtos_enter_critical();pending=s_jobs[0].used!=0;liot_rtos_exit_critical();
+ if(!pending&&s_end_pending&&!s_end_queued){
   if(!s_ui.wechat&&s_room_owned&&s_room[0]){
-   if(queue_job_action(0,J_ROOM_END,s_ui.incoming?(s_server_answered?CALLS_PROTO_ROOM_HANGUP:CALLS_PROTO_ROOM_REJECT):
-     (s_peer_answered?CALLS_PROTO_ROOM_HANGUP:CALLS_PROTO_ROOM_CANCEL),7)){s_end_queued=true;return;}
+   s_end_queued=queue_job_action(0,J_ROOM_END,s_ui.incoming?(s_server_answered?CALLS_PROTO_ROOM_HANGUP:CALLS_PROTO_ROOM_REJECT):
+     (s_peer_answered?CALLS_PROTO_ROOM_HANGUP:CALLS_PROTO_ROOM_CANCEL),7);
+   pending=true;
   }else if(s_ui.wechat&&!s_connection&&s_invite.room[0]){
-   if(queue_job(0,J_WX_REJECT)){s_end_queued=true;return;}
+   s_end_queued=queue_job(0,J_WX_REJECT);
+   pending=true;
   }else s_end_queued=true;
  }
  if(s_video_started){tirtc_video_stop(s_generation);if(!tirtc_video_is_stopped(s_generation))return;s_video_started=false;}
- result=calls_audio_stop(s_owner,s_generation);if(result)return;s_audio_started=false;
+ result=calls_audio_defer_stop(s_owner,s_generation);
+ if(result==CALLS_AUDIO_STOP_NO_WORKER){
+  if(pending)return;
+  result=calls_audio_stop(s_owner,s_generation);
+ }
+ if(result)return;
+ s_audio_started=false;
+ if(pending)return;
 #if TIRTC_F9_AV_FOCUS
  if(!restore_av_focus())return;
 #endif
@@ -688,8 +802,9 @@ static void auxiliary_step(void)
 {
  job_t*j=&s_jobs[1];bool ready;
  liot_rtos_enter_critical();ready=j->used==3;liot_rtos_exit_critical();
- if(ready){if(j->kind==J_PROFILE){s_profile_pending=false;if(!j->result&&demo_binding_service_context_current(&j->context)){s_profile_context=j->context;s_profile_valid=true;}else s_profile_retry=tick()+15000U;}clear_job(j);}
- if((s_phase==C_IDLE||s_phase==C_OWNER)&&!s_profile_pending&&job_free(1)&&due(s_profile_retry)){
+ if(ready){if(j->kind==J_PROFILE){s_profile_pending=false;if(!j->result&&demo_binding_service_context_current(&j->context)){s_profile_context=j->context;s_profile_valid=true;}else {s_profile_backoff=true;s_profile_retry=tick()+15000U;}}clear_job(j);}
+ if(s_profile_backoff&&due(s_profile_retry))s_profile_backoff=false;
+ if((s_phase==C_IDLE||s_phase==C_OWNER)&&!s_profile_pending&&!s_profile_backoff&&job_free(1)){
   demo_binding_service_context_t context;
   if(demo_binding_service_context(&context)&&demo_tirtc_is_ready()&&(!s_profile_valid||!context_equal(&context,&s_profile_context))){
    memset(j,0,sizeof(*j));j->kind=J_PROFILE;j->context=context;s_profile_pending=true;
@@ -727,9 +842,12 @@ static void step(void)
  }else if(s_phase==C_CONNECT){
   if(s_connect_done){
    if(s_connect_error){begin_close(s_connect_error,false);return;}
-   if(!s_ui.wechat){char json[160];int length=snprintf(json,sizeof(json),"{\"room_id\":\"%s\"}",s_room);
-    if(length<0||(size_t)length>=sizeof(json)){begin_close(CALL_ERROR,false);return;}
-    result=demo_tirtc_send_command(s_owner,s_generation,0x2000,json,(uint32_t)length);if(result<0){begin_close(result,false);return;}s_peer_answered=true;}
+   if(!s_ui.wechat){
+    begin_device_confirmation();
+    result=send_device_confirmation();
+    if(result<0){begin_close(result,false);return;}
+    s_peer_answered=true;
+   }
    set_phase(C_CONFIRM);
   }else if((uint32_t)(tick()-s_phase_at)>=15000U)begin_close(CALL_TIMEOUT,false);
  }else if(s_phase==C_CONFIRM){
@@ -740,6 +858,8 @@ static void step(void)
   if(ready)activate();
   else if((uint32_t)(tick()-s_phase_at)>=30000U)begin_close(CALL_TIMEOUT,false);
  }else if(s_phase==C_ACTIVE){
+  retry_device_confirmation();
+  dev_audio_cap_poll();
   if(video_dirty&&s_video_started){result=tirtc_video_set_enabled(s_generation,s_ui.video_enabled);if(result){begin_close(result,false);return;}}
   if(s_video_started){tirtc_video_snapshot_t snapshot;tirtc_video_get_snapshot(&snapshot);if(snapshot.generation==s_generation&&snapshot.error){begin_close(snapshot.error,false);return;}}
   result=calls_audio_step(s_owner,s_generation);if(result){begin_close(result,false);return;}
@@ -795,10 +915,18 @@ int tirtc_calls_action(const tirtc_ui_action_t*a)
  if(a->type==TIRTC_ACTION_SET_VIDEO_ENABLED){if(!memchr(a->extra,0,sizeof(a->extra))||!decimal_session(a->extra,&session))return -2;}
  else session=(uint32_t)a->value;
  liot_rtos_enter_critical();
- if(!session||session!=s_session||s_phase==C_IDLE||s_phase==C_CLOSING||s_phase==C_BLOCKED){liot_rtos_exit_critical();return -4;}
+ if(!session||session!=s_session||s_phase==C_IDLE||s_phase==C_CLOSING||s_phase==C_BLOCKED){
+  liot_rtos_exit_critical();
+  return session&&a->type==TIRTC_ACTION_CANCEL_CALL?0:-4;
+ }
  switch(a->type){
   case TIRTC_ACTION_ACCEPT_CALL:if(!s_ui.incoming||(s_phase!=C_RING&&s_phase!=C_OWNER)){liot_rtos_exit_critical();return -4;}s_accept_requested=true;break;
   case TIRTC_ACTION_REJECT_CALL:if(!s_ui.incoming||s_phase==C_ACTIVE){liot_rtos_exit_critical();return -4;}s_stop_requested=true;break;
+  case TIRTC_ACTION_CANCEL_CALL:
+   /* A pending call may connect or finish before the held Cancel is released. */
+   if(s_phase==C_ACTIVE)break;
+   if(s_ui.incoming&&(s_phase==C_OWNER||s_phase==C_RING)){liot_rtos_exit_critical();return -4;}
+   s_stop_requested=true;break;
   case TIRTC_ACTION_HANGUP:s_stop_requested=true;break;
   case TIRTC_ACTION_SET_VIDEO_ENABLED:if(s_ui.type!=TIRTC_CALL_VIDEO||s_phase!=C_ACTIVE){liot_rtos_exit_critical();return -4;}s_ui.video_enabled=a->value!=0;s_video_dirty=true;break;
   default:liot_rtos_exit_critical();return -1;

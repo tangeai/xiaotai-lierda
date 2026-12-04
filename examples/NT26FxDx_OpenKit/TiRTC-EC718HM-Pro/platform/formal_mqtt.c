@@ -92,7 +92,7 @@ static liot_mutex_t s_lifecycle_mutex;
 static volatile bool s_connect_done;
 static volatile bool s_connect_ok;
 static volatile bool s_sub_done;
-static volatile bool s_sub_ok;
+static volatile int s_sub_result;
 static volatile bool s_disconnect_done;
 static volatile bool s_lost;
 static volatile bool s_online;
@@ -103,6 +103,8 @@ static volatile bool s_subscriptions_ready;
 static volatile bool s_resubscribe_pending;
 static volatile bool s_unbind_pending;
 static uint32_t s_resubscribe_retry_at;
+/* Logging state owned by the lifecycle mutex. */
+static bool s_resubscribe_failure_reported;
 
 static char s_device_id[FORMAL_DEVICE_ID_MAX];
 static char s_mqtt_token[FORMAL_MQTT_TOKEN_MAX];
@@ -229,13 +231,14 @@ static void formal_reset_transport_flags(void)
     s_connect_done = false;
     s_connect_ok = false;
     s_sub_done = false;
-    s_sub_ok = false;
+    s_sub_result = -1;
     s_disconnect_done = false;
     s_lost = false;
     s_online = false;
     s_subscriptions_ready = false;
     s_resubscribe_pending = false;
     s_resubscribe_retry_at = 0U;
+    s_resubscribe_failure_reported = false;
 }
 
 static void formal_clear_connection_storage(void)
@@ -352,8 +355,7 @@ static void formal_event_cb(liot_mqtt_client_t *client,
 
     case LIOT_MQTT_SUB_EVENT:
         /* F6D_A reports completion result, not packet id. */
-        liot_trace("[FORMAL-MQTT] SUBACK result=%d\r\n", value);
-        s_sub_ok = (value == 0);
+        s_sub_result = value;
         s_sub_done = true;
         formal_signal();
         break;
@@ -568,23 +570,23 @@ static int formal_wait_connected(void)
     return -1;
 }
 
-static int formal_subscribe(const char *topic)
+static int formal_subscribe(const char *topic, const char **stage)
 {
     uint32_t deadline;
     int ret;
 
     s_sub_done = false;
-    s_sub_ok = false;
+    s_sub_result = -1;
+    *stage = "offline";
     if (s_client == NULL || s_lost)
     {
         return -1;
     }
     ret = liot_mqtt_sub_unsub(s_client, topic, 1, NULL, NULL, 1);
-    liot_trace("[FORMAL-MQTT] subscribe submit topic=%s ret=%d\r\n",
-               topic, ret);
     if (ret != LIOT_MQTTCLIENT_SUCCESS && ret != LIOT_MQTTCLIENT_WOUNDBLOCK)
     {
-        return -1;
+        *stage = "submit";
+        return ret;
     }
 
     deadline = liot_rtos_get_running_time() + FORMAL_MQTT_SUBSCRIBE_MS;
@@ -596,11 +598,27 @@ static int formal_subscribe(const char *topic)
         }
         if (s_sub_done)
         {
-            return s_sub_ok ? 0 : -1;
+            *stage = "suback";
+            return s_sub_result;
         }
         liot_rtos_semaphore_wait(s_sem, 250);
     }
+    *stage = "wait";
     return -1;
+}
+
+static int formal_subscribe_commands(const char **kind, const char **stage)
+{
+    int result;
+
+    *kind = "cmd";
+    result = formal_subscribe(s_cmd_topic, stage);
+    if (result != 0)
+    {
+        return result;
+    }
+    *kind = "notify";
+    return formal_subscribe(s_notify_topic, stage);
 }
 
 static void formal_finish_current_client_locked(bool async_deinit)
@@ -777,6 +795,9 @@ int demo_formal_mqtt_connect(const char *mqtt_url,
                              const char *mqtt_token)
 {
     const char *log_broker;
+    const char *subscription_kind;
+    const char *subscription_stage;
+    int subscription_result = 0;
     size_t id_len;
     size_t token_len;
     int cleanup_ret;
@@ -884,11 +905,19 @@ int demo_formal_mqtt_connect(const char *mqtt_url,
     if ((ret != LIOT_MQTTCLIENT_SUCCESS &&
          ret != LIOT_MQTTCLIENT_WOUNDBLOCK) ||
         formal_wait_connected() != 0 ||
-        formal_subscribe(s_cmd_topic) != 0 ||
-        formal_subscribe(s_notify_topic) != 0)
+        (subscription_result = formal_subscribe_commands(&subscription_kind,
+                                                        &subscription_stage)) != 0)
     {
-        liot_trace("[FORMAL-MQTT] connect/subscribe failed ret=%d "
-                   "broker=%s\r\n", ret, log_broker);
+        if (subscription_result != 0)
+        {
+            liot_trace("[FORMAL-MQTT] subscribe failed kind=%s stage=%s ret=%d\r\n",
+                       subscription_kind, subscription_stage, subscription_result);
+        }
+        else
+        {
+            liot_trace("[FORMAL-MQTT] connect failed ret=%d broker=%s\r\n",
+                       ret, log_broker);
+        }
         goto fail;
     }
 
@@ -1070,6 +1099,10 @@ void demo_formal_mqtt_maintenance(void)
         s_lifecycle == FORMAL_LIFECYCLE_ACTIVE &&
         liot_mqtt_client_state(s_client) == MQTT_CONN_CONNECTED)
     {
+        const char *subscription_kind;
+        const char *subscription_stage;
+        int subscription_result;
+
         now = liot_rtos_get_running_time();
         if (s_resubscribe_retry_at != 0U &&
             formal_deadline_pending(s_resubscribe_retry_at))
@@ -1080,9 +1113,8 @@ void demo_formal_mqtt_maintenance(void)
         was_online = s_online;
         s_resubscribe_pending = false;
         liot_rtos_exit_critical();
-        liot_trace("[FORMAL-MQTT] restoring cmd+notify subscriptions\r\n");
-        if (formal_subscribe(s_cmd_topic) == 0 &&
-            formal_subscribe(s_notify_topic) == 0 && tirtc_platform_attempt_current())
+        subscription_result = formal_subscribe_commands(&subscription_kind, &subscription_stage);
+        if (subscription_result == 0 && tirtc_platform_attempt_current())
         {
             liot_rtos_enter_critical();
             if (s_lost)
@@ -1100,11 +1132,19 @@ void demo_formal_mqtt_maintenance(void)
             s_accept_incoming = true;
             s_online = true;
             liot_rtos_exit_critical();
+            s_resubscribe_failure_reported = false;
             liot_trace("[FORMAL-MQTT] subscriptions restored\r\n");
         }
         else
         {
-            liot_trace("[FORMAL-MQTT] subscription restore failed\r\n");
+            if (!s_resubscribe_failure_reported)
+            {
+                s_resubscribe_failure_reported = true;
+                liot_trace("[FORMAL-MQTT] subscription restore failed kind=%s stage=%s ret=%d\r\n",
+                           subscription_result != 0 ? subscription_kind : "cmd+notify",
+                           subscription_result != 0 ? subscription_stage : "context",
+                           subscription_result != 0 ? subscription_result : -1);
+            }
             liot_rtos_enter_critical();
             /* If the old connection was still usable, retain it and retry;
              * one delayed SUBACK must not tear down binding and every feature.
@@ -1142,11 +1182,11 @@ void demo_formal_mqtt_maintenance(void)
     }
     ret = liot_mqtt_publish(s_client, s_up_topic, payload,
                             (unsigned short)length, 0, 0, NULL, NULL);
-    if (ret == LIOT_MQTTCLIENT_WOUNDBLOCK)
+    if (ret == LIOT_MQTTCLIENT_SUCCESS || ret == LIOT_MQTTCLIENT_WOUNDBLOCK)
     {
-        /* In this SDK -2 means the request was queued to the MQTT worker. */
-        TIRTC_LOG_DEBUG("[FORMAL-MQTT] heartbeat seq=%u queued\r\n",
-                   (unsigned int)s_heartbeat_seq);
+        TIRTC_LOG_DEBUG("[FORMAL-MQTT] heartbeat seq=%u %s\r\n",
+                        (unsigned int)s_heartbeat_seq,
+                        ret == LIOT_MQTTCLIENT_SUCCESS ? "submitted" : "queued");
     }
     else
     {

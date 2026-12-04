@@ -8,10 +8,7 @@
 #ifndef TIRTC_VIDEO_VPU_YIELD_ENABLE
 #define TIRTC_VIDEO_VPU_YIELD_ENABLE 0
 #endif
-#ifndef TIRTC_VIDEO_VPU_ISOLATION
-#define TIRTC_VIDEO_VPU_ISOLATION 0
-#endif
-#if TIRTC_VIDEO_VPU_DIAGNOSTICS || TIRTC_VIDEO_VPU_YIELD_ENABLE || TIRTC_VIDEO_VPU_ISOLATION
+#if TIRTC_VIDEO_VPU_DIAGNOSTICS || TIRTC_VIDEO_VPU_YIELD_ENABLE
 enum { TIRTC_VPU_ENCODE, TIRTC_VPU_INFO, TIRTC_VPU_LINE, TIRTC_VPU_STAGE_COUNT };
 typedef struct { uint32_t generation, kind, tick; } tirtc_vpu_stage_t;
 typedef struct {
@@ -29,13 +26,5 @@ tirtc_vpu_stage_t tirtc_vpu_stage_begin(uint32_t kind);
 void tirtc_vpu_stage_end(tirtc_vpu_stage_t scope);
 void tirtc_vpu_report(uint32_t generation, unsigned final);
 void tirtc_vpu_snapshot(tirtc_vpu_snapshot_t *out);
-#if TIRTC_VIDEO_VPU_ISOLATION
-/* Lease tracing to a synchronous benchmark task for one measured phase.
- * Returns -1 if the production worker or another phase owns tracing. */
-int tirtc_vpu_isolation_begin(uint32_t generation);
-/* The armed fixture call retains the selected vendor lock-yield policy. */
-int tirtc_vpu_fixture_call_begin(uint32_t owner, uint32_t generation, bool tuned);
-void tirtc_vpu_isolation_end(void);
-#endif
 #endif
 #endif

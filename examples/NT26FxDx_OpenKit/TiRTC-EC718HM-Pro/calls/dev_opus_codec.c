@@ -82,6 +82,14 @@ static int opus_context_init(calls_dev_opus_context_t *context, const char *tag)
     return 0;
 }
 
+#if TIRTC_F9_DEV_VIDEO_AUDIO
+int calls_dev_opus_set_video_complexity(calls_dev_opus_context_t *context)
+{
+    if(!context || !context->encoder)return OPUS_BAD_ARG;
+    return opus_encoder_ctl((OpusEncoder*)context->encoder,OPUS_SET_COMPLEXITY(0));
+}
+#endif
+
 int calls_dev_opus_init(calls_dev_opus_context_t *context)
 {
     return opus_context_init(context, "DEV-OPUS");

@@ -86,9 +86,13 @@ CFLAGS_DEFS += -DDEMO_AI_AUDIO_AEC_ENABLE=0
 endif
 endif # F6D_D audio / independent F9D_D audio contract
 # Command-line backend changes must also rebuild existing product objects.
+ifeq ($(BOARD_PROFILE),nt26f9d0_prodisplay)
+TIRTC_F9_MEDIA_FLAGS := $(if $(filter y,$(TIRTC_CALL_MEDIA_DIAGNOSTICS)),1,0) $(if $(filter y,$(TIRTC_VIDEO_PERF_DIAGNOSTICS)),1,0)
+endif
+TIRTC_BUILD_SETTINGS := $(strip $(TIRTC_AUDIO_AEC_EN) $(TIRTC_AUDIO_AEC_DELAY) $(TIRTC_AUDIO_FREE_GUARD_EN) $(TIRTC_F9_MEDIA_FLAGS))
 TIRTC_AEC_STAMP := $(BUILDDIR)/pro_aec_config.h
 # The bundled shell has read/test built-ins but does not include cmp.
-TIRTC_AEC_STAMP_UPDATE := $(shell mkdir -p "$(BUILDDIR)"; tirtc_aec_previous=''; if test -f "$(TIRTC_AEC_STAMP)"; then IFS= read -r tirtc_aec_previous < "$(TIRTC_AEC_STAMP)"; fi; if test "$$tirtc_aec_previous" != '$(TIRTC_AUDIO_AEC_EN) $(TIRTC_AUDIO_AEC_DELAY) $(TIRTC_AUDIO_FREE_GUARD_EN)'; then printf '%s\n' '$(TIRTC_AUDIO_AEC_EN) $(TIRTC_AUDIO_AEC_DELAY) $(TIRTC_AUDIO_FREE_GUARD_EN)' > "$(TIRTC_AEC_STAMP)"; fi)
+TIRTC_AEC_STAMP_UPDATE := $(shell mkdir -p "$(BUILDDIR)"; tirtc_aec_previous=''; if test -f "$(TIRTC_AEC_STAMP)"; then IFS= read -r tirtc_aec_previous < "$(TIRTC_AEC_STAMP)"; fi; if test "$$tirtc_aec_previous" != '$(TIRTC_BUILD_SETTINGS)'; then printf '%s\n' '$(TIRTC_BUILD_SETTINGS)' > "$(TIRTC_AEC_STAMP)"; fi)
 endif
 # The D SDK OS restores the scheduler itself. The remaining binary contracts
 # were re-audited against the complete official F6D_D package.
@@ -218,14 +222,18 @@ endif
 
 $(BUILDDIR)/$(BINNAME).elf: $(TOP)/$(TIRTC_DIR)/tirtc_app.mk
 ifeq ($(BOARD_PROFILE),nt26f9d0_prodisplay)
-TIRTC_F9_BUILD_INPUTS := $(TIRTC_BOARD_PROFILE_DIR)/config.mk \
+TIRTC_F9_BUILD_INPUTS := $(TOP)/$(TIRTC_DIR)/config \
+                         $(TOP)/$(TIRTC_DIR)/tirtc_app.mk \
+                         $(TOP)/$(TIRTC_DIR)/runtime/runtime.mk \
+                         $(TIRTC_BOARD_PROFILE_DIR)/config.mk \
                          $(TIRTC_BOARD_PROFILE_DIR)/abi.mk \
                          $(TIRTC_BOARD_PROFILE_DIR)/audio.mk \
                          $(TOP)/rules/Makefile.defs \
                          $(TOP)/rules/Makefile.modem
-$(CUSTOM_COBJS) $(CUSTOM_COBJS:.o=.pp) $(TIRTC_PRO_LVGL_OBJS): $(TIRTC_F9_BUILD_INPUTS)
+$(CUSTOM_COBJS:.o=.pp): $(TIRTC_AEC_STAMP)
+$(CUSTOM_COBJS) $(CUSTOM_COBJS:.o=.pp) $(TIRTC_PRO_LVGL_OBJS) $(TIRTC_PRO_LVGL_OBJS:.o=.pp): $(TIRTC_F9_BUILD_INPUTS)
 # Native 1.7.0 main reads the application version and syncs its socket errno.
-$(BUILDDIR)/components/kernel/core/main.o $(BUILDDIR)/components/kernel/core/main.pp: $(TIRTC_F9_BUILD_INPUTS)
+$(BUILDDIR)/components/kernel/core/main.o $(BUILDDIR)/components/kernel/core/main.pp: $(TIRTC_F9_BUILD_INPUTS) $(TIRTC_AEC_STAMP)
 $(BUILDDIR)/$(BINNAME).elf: $(TIRTC_F9_BUILD_INPUTS)
 endif
 

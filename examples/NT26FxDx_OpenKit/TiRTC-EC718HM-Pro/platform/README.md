@@ -25,11 +25,13 @@ Room 使用正式 CALL 服务上下文访问 `/v1/call/group/device/*`。正式�
 |---|---|
 | 芯片型号 `hardware.chip_model` | `TIRTC_DEVICE_CHIP_MODEL`，NT26F9D0 |
 | 开发板型号 `hardware.board_model` | `TIRTC_DEVICE_BOARD_MODEL` |
-| 固件版本 `firmware_version` | `TIRTC_DEVICE_FIRMWARE_VERSION`，`F9D_D_pro_0.1.0` |
+| 固件版本 `firmware_version` | `TIRTC_DEVICE_APP_VERSION`，按 `x.y.z` 格式上报，当前为 `0.1.0` |
 
-已绑定设备在开机联网鉴权成功、媒体运行时就绪后更新 profile。应用包使用构建版本 `pro_f9d_d_wxav605_sdk170`。设备状态页的模组版本来自模组接口。[构建与固件](../docs/构建与固件.md)
+已绑定设备在开机联网鉴权成功、媒体运行时就绪后更新 profile。应用包的版本号见 [板级配置](../boards/f9d_d/config.mk)。设备状态页的模组版本来自模组接口。[构建与固件](../docs/构建与固件.md)
 
-`profiles.call` 声明设备互呼上行 Opus、下行 Opus 或 A-law，视频使用 MJPEG。`profiles.voip` 声明微信视频的 MJPEG 格式、A-law 下行音频及 240×240 显示配置。`profiles.stream` 使用 A-law 双向音频和 MJPEG 上行视频，对应的流 ID 为上行音频 10、上行视频 11、下行音频 14。各类业务按各自的媒体声明配置。[设备 profile 契约](https://github.com/tangeai/tirtc-server-example/blob/main/thing-connect/api-reference.md#post-v1deviceprofile)
+`profiles.call` 声明设备互呼上行 Opus、下行 Opus 或 A-law，视频使用 MJPEG。`profiles.voip` 声明微信视频的 MJPEG 格式、A-law 下行音频及方形显示尺寸，宽高取自 [视频格式配置](../video/tirtc_video_format.h)。`profiles.stream` 使用 A-law 双向音频和 MJPEG 上行视频，对应的流 ID 为上行音频 10、上行视频 11、下行音频 14。各类业务按各自的媒体声明配置。[设备 profile 契约](https://github.com/tangeai/tirtc-server-example/blob/main/thing-connect/api-reference.md#post-v1deviceprofile)
+
+设备视频互呼在音频流 10 上以 Opus 起播。每端在当前通话收到对方的能力确认后，将自己的上行切换为 16 kHz 单声道 A-law，每包 20 毫秒。旧设备可以继续使用 Opus。
 
 ## 接入条件
 

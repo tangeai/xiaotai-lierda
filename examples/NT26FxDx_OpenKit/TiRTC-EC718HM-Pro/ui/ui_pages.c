@@ -435,7 +435,7 @@ static void diagnostics_refresh(void)
     } else if (local.diagnostic_tab == 1) {
         text = ui_state.diagnostic_audio[0] ? ui_state.diagnostic_audio :
             ui_system_live ? ui_system.diagnostic_audio : "";
-        if (!text[0]) text = "音频业务尚未接入";
+        if (!text[0]) text = "等待音频状态";
     } else {
         if (ui_state.diagnostic_events[0] && ui_system_live && ui_system.diagnostic_events[0]) {
             snprintf(generated, sizeof(generated), "系统事件\n%s\n\n业务事件\n%s",

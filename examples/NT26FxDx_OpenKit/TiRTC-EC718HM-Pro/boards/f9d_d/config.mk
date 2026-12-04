@@ -2,10 +2,10 @@
 # Exact vendor SDK/ABI identity is checked in abi.mk before any compilation.
 TIRTC_CALL_MEDIA_DIAGNOSTICS ?= n
 ifeq ($(TIRTC_CALL_MEDIA_DIAGNOSTICS),y)
-APP_VERSION := pro_f9d_d_wxav605_sdk170_diag
+APP_VERSION := pro_f9d_d_wxav730_sdk170_diag
 CFLAGS_DEFS += -DTIRTC_CALL_MEDIA_DIAGNOSTICS=1
 else
-APP_VERSION := pro_f9d_d_wxav605_sdk170
+APP_VERSION := pro_f9d_d_wxav730_sdk170
 endif
 override BASEPKG_MDM_DIR := $(TOP)/components/basePkg/F9D_D
 TIRTC_BOARD_PROFILE_DIR := $(TOP)/$(TIRTC_DIR)/boards/f9d_d
@@ -33,7 +33,12 @@ endif
 
 # Connected A/V tasks stay below the vendor CCIO receive task (24).
 CFLAGS_DEFS += -DTIRTC_F9_AV_FOCUS=1 -DTIRTC_F9_AV_VIDEO_PRIORITY=22 -DTIRTC_F9_AV_AUDIO_PRIORITY=23
-CFLAGS_DEFS += -DTIRTC_F9_WX_SQUARE_VIDEO=1 -DTIRTC_F9_WX_NATIVE_CAPTURE=1
+CFLAGS_DEFS += -DTIRTC_F9_WX_SQUARE_VIDEO=1
+CFLAGS_DEFS += -DTIRTC_F9_DEV_VIDEO_AUDIO=1
+
+# The pinned TiRTC library uses UTC milliseconds for its media clock.
+CFLAGS_DEFS += -DTIRTC_F9_RTC_VIDEO_CLOCK=1
+LDFLAGS += -Wl,--wrap=time64_now
 
 # The verified F9 VPU retry yields only inside the active codec worker.
 ifneq ($(word 1,$(shell sha256sum "$(BASEPKG_MDM_DIR)/lib/libdriver_private.a")),68c702aafd007ed26ea4f840e23e1dad2387f1e13fab65382c883aefdeef6f3a)
@@ -46,15 +51,3 @@ CFLAGS_DEFS += -DTIRTC_F9_VIDEO_RX_TWO_PENDING_ENABLE=1
 
 # The WX AEC callback ring is scoped to call capture on this board.
 CFLAGS_DEFS += -DTIRTC_F9_WX_CAPTURE_RING=1 -DTIRTC_F9_CALL_AUDIO_QOS=1 -DTIRTC_F9_G711_FAST=1 -DTIRTC_F9_WX_ADAPTIVE_PLAYOUT=1 -DTIRTC_F9_WX_PLAY_RETRY_CACHE=1
-
-# Explicit 6/32 KiB socket experiments both log their effective receive quota.
-# The exact TiRTC library and vendor AP ABI are already pinned in runtime.mk.
-TIRTC_F9_CALL_UDP_RCVBUF_BYTES ?= 0
-ifneq ($(TIRTC_F9_CALL_UDP_RCVBUF_BYTES),0)
-ifeq ($(filter 6144 32768,$(TIRTC_F9_CALL_UDP_RCVBUF_BYTES)),)
-$(error F9 media UDP socket experiment expects 0, 6144 or 32768 bytes)
-endif
-APP_VERSION := $(APP_VERSION)_r$(TIRTC_F9_CALL_UDP_RCVBUF_BYTES)
-CFLAGS_DEFS += -DTIRTC_F9_CALL_UDP_RCVBUF_BYTES=$(TIRTC_F9_CALL_UDP_RCVBUF_BYTES)
-LDFLAGS += -Wl,--wrap=socket_udp_bind_addr
-endif

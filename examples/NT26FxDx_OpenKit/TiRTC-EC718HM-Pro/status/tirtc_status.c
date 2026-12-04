@@ -166,7 +166,7 @@ void tirtc_status_publish(void)
     result_event(&s_audio_result, audio_result, "音量设置读取成功", "音量设置读取失败");
     if (snapshot.audio_valid) {
         (void)snprintf(snapshot.diagnostic_audio, sizeof(snapshot.diagnostic_audio),
-                       "音量设置：%d%%（软件值）\n录音 / 播放：尚未接入", volume);
+                       "音量设置：%d%%（软件值）", volume);
         if (s_audio_volume >= 0 && s_audio_volume != volume) {
             char message[STATUS_EVENT_TEXT];
             (void)snprintf(message, sizeof(message), "音量设置变更：%d%%", volume);
@@ -175,7 +175,7 @@ void tirtc_status_publish(void)
         s_audio_volume = volume;
     } else {
         (void)snprintf(snapshot.diagnostic_audio, sizeof(snapshot.diagnostic_audio),
-                       "音量设置：未获取（%d）\n录音 / 播放：尚未接入", audio_result);
+                       "音量设置：未获取（%d）", audio_result);
         s_audio_volume = -1;
     }
 

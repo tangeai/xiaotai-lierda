@@ -14,6 +14,9 @@ typedef struct {
 /* No modem or filesystem I/O. Task context; stale routes become not ready.
  * generation changes when SIM, IP, ready state, or cache freshness changes. */
 void tirtc_network_get_snapshot(tirtc_network_snapshot_t *out);
+/* A received media frame can briefly corroborate the current PDP while the
+ * modem poll is delayed. This never establishes or changes a route. */
+void tirtc_network_note_call_rx(uint32_t route_generation, int sim_id);
 bool tirtc_network_is_ready(void);
 bool tirtc_network_time_ready(void);
 /* Cache-only 5 s heartbeat: invalidates stale UI status even if modem I/O waits. */

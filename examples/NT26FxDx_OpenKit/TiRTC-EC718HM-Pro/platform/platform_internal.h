@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "liot_os.h"
+#define BIND_ERR_CREDENTIAL_READ (-132)
 /* Task-only, no SDK I/O: compare attempt with the network owner's cache. */
 bool tirtc_platform_attempt_current(void);
 /* Shared static-pool guard; a pending temporary client blocks formal init. */

@@ -891,7 +891,9 @@ static bool room_cleanup(void) {
         s_cleanup_sent=true;
     }
     if (!s_stopped_audio) {
-        if (demo_ai_audio_lease_is_valid(&s_audio)) (void)demo_ai_audio_stop(&s_audio);
+        /* A busy or retiring HAL still owns the audio lease. Retry stop before release. */
+        if (demo_ai_audio_lease_is_valid(&s_audio) && demo_ai_audio_stop(&s_audio) != 0)
+            return false;
         s_stopped_audio=true;
     }
     room_drain_pools();
@@ -1023,7 +1025,7 @@ static void room_signal_json(const cJSON *root) {
             unsigned int i;const char *mic=room_string(params,"mic_state");
             for(i=0U;i<s_ui.member_count;++i)if(!strcmp(id,s_ui.members[i].id))
                 s_ui.members[i].speaking=!strcmp(mic,"speaking");
-        } else s_members_due=0U;
+        } else s_members_due=liot_rtos_get_running_time();
     }
 }
 static void room_process_commands(void) {

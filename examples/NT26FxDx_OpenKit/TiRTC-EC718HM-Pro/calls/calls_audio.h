@@ -44,5 +44,9 @@ int calls_audio_step(demo_tirtc_owner_e owner, uint32_t generation);
 /* A stale/different owner or generation is a harmless no-op. This also
  * protects LIVE when a local call cancels before obtaining its RTC owner. */
 int calls_audio_stop(demo_tirtc_owner_e owner, uint32_t generation);
+/* The call-control task may request stop without waiting for the audio
+ * HAL. Zero means already stopped; BUSY keeps the lease with the worker. */
+enum { CALLS_AUDIO_STOP_NO_WORKER = 1 };
+int calls_audio_defer_stop(demo_tirtc_owner_e owner, uint32_t generation);
 bool calls_audio_busy(void);
 #endif

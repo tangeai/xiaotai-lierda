@@ -552,7 +552,11 @@ static int aec_stop(const demo_ai_audio_lease_t *lease)
     }
     ++s_aec_epoch;
 #if TIRTC_F9_WX_CAPTURE_RING
-    const bool report_wx=s_wx_capture.generation && lease->owner==DEMO_AI_AUDIO_OWNER_WECHAT &&
+    const bool report_wx=s_wx_capture.generation && (lease->owner==DEMO_AI_AUDIO_OWNER_WECHAT
+#if TIRTC_F9_DEV_VIDEO_AUDIO
+        || lease->owner==DEMO_AI_AUDIO_OWNER_DEVICE
+#endif
+        ) &&
                          s_wx_capture.generation==lease->generation;
     wx_capture_clear_locked();
     const uint32_t wx_frames=s_wx_capture.produced,wx_overwritten=s_wx_capture.overwritten;
@@ -630,7 +634,11 @@ static int aec_record(const demo_ai_audio_lease_t *lease, int16_t *pcm)
     }
     epoch = s_aec_epoch;
 #if TIRTC_F9_WX_CAPTURE_RING
-    const bool wx_ring=capture_ms && lease->owner==DEMO_AI_AUDIO_OWNER_WECHAT && s_mic_level;
+    const bool wx_ring=capture_ms && s_mic_level && (lease->owner==DEMO_AI_AUDIO_OWNER_WECHAT
+#if TIRTC_F9_DEV_VIDEO_AUDIO
+        || lease->owner==DEMO_AI_AUDIO_OWNER_DEVICE
+#endif
+        );
     if (wx_ring && !s_wx_capture.enabled) {
         wx_capture_clear_locked();
         if (s_wx_capture.generation!=lease->generation) {
@@ -664,22 +672,13 @@ static int aec_record(const demo_ai_audio_lease_t *lease, int16_t *pcm)
         } else if (wx_ring && s_wx_capture.count) {
             const uint32_t slot=s_wx_capture.read;
             memcpy(s_record_frame,s_wx_capture_pcm[slot],DEMO_AI_AUDIO_FRAME_BYTES);
-            memcpy(pcm,s_record_frame,DEMO_AI_AUDIO_FRAME_BYTES);
             *capture_ms=s_wx_capture.ts[slot];
             s_wx_capture.read=(slot+1U)%WX_CAPTURE_FRAMES;
             --s_wx_capture.count;
-            s_aec_capture_call_busy=false;
-            liot_rtos_exit_critical();
-            (void)audio_guard_impulses(lease->owner,s_record_frame,pcm);
-            return 0;
+            ret=0;
 #endif
         } else if (s_aec_capture_ready) {
-            memcpy(pcm, s_record_frame, DEMO_AI_AUDIO_FRAME_BYTES);
-            (void)audio_guard_impulses(lease->owner, s_record_frame, pcm);
-            s_aec_capture_ready = false;
-            s_aec_capture_call_busy = false;
-            liot_rtos_exit_critical();
-            return 0;
+            ret = 0;
         } else if ((uint32_t)(liot_rtos_get_running_time() - started) < AEC_CAPTURE_TIMEOUT_MS) {
             liot_rtos_exit_critical();
             liot_rtos_task_sleep_ms(1U);
@@ -690,6 +689,12 @@ static int aec_record(const demo_ai_audio_lease_t *lease, int16_t *pcm)
         }
         s_aec_capture_call_busy = false;
         liot_rtos_exit_critical();
+        if (ret == 0) {
+            /* The ISR has closed this mailbox and OP_RECORD still owns its
+             * scratch until the caller returns. Process PCM with IRQs enabled. */
+            memcpy(pcm, s_record_frame, DEMO_AI_AUDIO_FRAME_BYTES);
+            (void)audio_guard_impulses(lease->owner, s_record_frame, pcm);
+        }
         return ret;
     }
 }

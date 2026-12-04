@@ -69,18 +69,22 @@ static int liot_st7789_init(liot_hal_lcd_handle_t handle)
 static int liot_st7789_addrset(liot_hal_lcd_handle_t handle, uint16_t sx, uint16_t sy, uint16_t ex, uint16_t ey)
 {
     uint8_t set_x_cmd[] = {sx>>8,sx,ex>>8,ex};
-    liot_hal_lcd_transmit_cmd(handle, 0x2A, set_x_cmd, sizeof(set_x_cmd));
+    /* The pinned F9D_D command wrapper returns 1 for success, 0 for a
+     * transfer failure. The display callback itself uses LIOT_LCD_OK. */
+    if ((int)liot_hal_lcd_transmit_cmd(handle, 0x2A, set_x_cmd, sizeof(set_x_cmd)) != 1)
+        return LIOT_LCD_ERROR;
     uint8_t set_y_cmd[] = {sy>>8,sy,ey>>8,ey};
-    liot_hal_lcd_transmit_cmd(handle, 0x2B, set_y_cmd, sizeof(set_y_cmd));
-    liot_hal_lcd_write_cmd(handle, 0x2C, 0x00);
-    return 0;
+    if ((int)liot_hal_lcd_transmit_cmd(handle, 0x2B, set_y_cmd, sizeof(set_y_cmd)) != 1)
+        return LIOT_LCD_ERROR;
+    return (int)liot_hal_lcd_write_cmd(handle, 0x2C, 0x00) == 1 ? LIOT_LCD_OK : LIOT_LCD_ERROR;
 }
 
 static int liot_st7789_fill(liot_hal_lcd_handle_t handle, uint16_t sx, uint16_t sy, uint16_t ex, uint16_t ey, void *buf)
 {
     int ret = 0;
     uint32_t TotalBytes = (ey-sy+1)*(ex-sx+1)*2;    //RGB565 = uint16
-    liot_st7789_addrset(handle, sx, sy, ex, ey);         //设置填充区域横纵坐标
+    ret = liot_st7789_addrset(handle, sx, sy, ex, ey);
+    if (ret != LIOT_LCD_OK) return ret;
     ret = liot_hal_lcd_transmit_data(handle, buf, TotalBytes);
     return ret;
 }
@@ -91,6 +95,7 @@ static int liot_st7789_full(liot_hal_lcd_handle_t handle, uint16_t sx, uint16_t 
     uint32_t TotalBytes = (ey-sy+1)*(ex-sx+1)*2;
     uint32_t i = 0;
     uint8_t *color_buf = liot_rtos_malloc(TotalBytes);
+    if (!color_buf) return LIOT_LCD_NO_MEM;
 
     uint16_t *buf = (uint16_t*)color_buf;
     for(i = 0; i < TotalBytes/2; i++)

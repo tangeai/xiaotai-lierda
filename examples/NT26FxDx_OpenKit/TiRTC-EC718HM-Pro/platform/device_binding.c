@@ -30,6 +30,7 @@
 #include "mbedtls/sha256.h"
 
 #include "liot_dev.h"
+#include "liot_fs_api.h"
 #include "liot_http.h"
 #include "liot_log.h"
 #include "../tirtc_log.h"
@@ -45,6 +46,9 @@
 #include "tirtc_mqtt_compat.h"
 #include "../network/tirtc_network.h"
 #include "../status/tirtc_status.h"
+
+/* Same serialized base API and file layout verified by preferences. */
+extern int LFS_stat(const char *path, liot_stat_s *info);
 
 #define BIND_SIM_ID                  (s_attempt.sim_id)
 #define BIND_PDP_CID                 1
@@ -431,15 +435,23 @@ static bool binding_nvm_record_valid(const binding_nvm_record_t *record)
     return expected_crc == record->crc32;
 }
 
-static int binding_load_credentials(void)
+static int binding_read_credentials(void)
 {
     binding_nvm_record_t record;
-    int ret = -1;
+    int ret = 1; /* No usable record; the existing provisioning flow applies. */
 
     memset(&record, 0, sizeof(record));
     if (liot_nvm_fread(BIND_NVM_FILE, &record, sizeof(record), 1) !=
         (int)sizeof(record))
     {
+        liot_stat_s info = {0};
+        int status = LFS_stat(BIND_NVM_FILE, &info);
+        /* The NVM wrapper merges missing files with read/open failures.
+         * Only NOENT or a confirmed short record proves this failed read
+         * cannot be hiding a complete existing identity. */
+        if (status != -2 && (status != 0 || info.type != LIOT_FS_TYPE_FILE ||
+                             info.size >= sizeof(record)))
+            ret = BIND_ERR_CREDENTIAL_READ;
         goto cleanup;
     }
     if (!binding_nvm_record_valid(&record))
@@ -455,8 +467,23 @@ static int binding_load_credentials(void)
     ret = 0;
 
 cleanup:
-    memset(&record, 0, sizeof(record));
+    binding_secure_zero(&record, sizeof(record));
     return ret;
+}
+
+static bool binding_load_credentials(void)
+{
+    int ret = binding_read_credentials();
+    if (ret == BIND_ERR_CREDENTIAL_READ)
+    {
+        binding_snapshot_set(DEMO_BIND_ERROR, NULL, 0, ret);
+        do
+        {
+            liot_rtos_task_sleep_s(BIND_ERROR_RETRY_SECONDS);
+            ret = binding_read_credentials();
+        } while (ret == BIND_ERR_CREDENTIAL_READ);
+    }
+    return ret == 0;
 }
 
 static int binding_store_credentials(const char *device_id,
@@ -2914,7 +2941,7 @@ void demo_binding_task(void *argv)
     memset(&s_credentials, 0, sizeof(s_credentials));
     s_have_credentials = false;
     liot_rtos_exit_critical();
-    if (binding_load_credentials() == 0)
+    if (binding_load_credentials())
     {
         liot_trace("[BIND] persistent credentials found; server check pending\r\n");
     }

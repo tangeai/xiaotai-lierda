@@ -35,7 +35,8 @@ typedef enum {
  TIRTC_ACTION_ROOM_JOIN, TIRTC_ACTION_ROOM_LEAVE, TIRTC_ACTION_ROOM_PTT,
  TIRTC_ACTION_SET_MIC_GAIN,
  TIRTC_ACTION_REMOTE_END, TIRTC_ACTION_REMOTE_SET_MIC,
- TIRTC_ACTION_REMOTE_SET_SPEAKER, TIRTC_ACTION_REMOTE_SET_CAMERA
+ TIRTC_ACTION_REMOTE_SET_SPEAKER, TIRTC_ACTION_REMOTE_SET_CAMERA,
+ TIRTC_ACTION_CANCEL_CALL
 } tirtc_ui_action_type_t;
 typedef enum { TIRTC_CALL_IDLE, TIRTC_CALL_OUTGOING, TIRTC_CALL_INCOMING,
  TIRTC_CALL_CONNECTING, TIRTC_CALL_CONNECTED, TIRTC_CALL_ENDED,
@@ -263,6 +264,9 @@ void tirtc_ui_process(void);
 #if TIRTC_VIDEO_ACTIVE_GUI_PRIORITY_ENABLE
 /* Called by the GUI owner after committing the current UI session state. */
 bool tirtc_ui_connected_video_visible(void);
+#if TIRTC_F9_AV_FOCUS
+bool tirtc_ui_native_voice_visible(void);
+#endif
 #endif
 tirtc_ui_page_t tirtc_ui_current_page(void);
 const char *tirtc_ui_page_name(tirtc_ui_page_t page);

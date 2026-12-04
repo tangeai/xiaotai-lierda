@@ -44,6 +44,9 @@ extern "C" {
 
 #define DEMO_AI_AUDIO_FRAME_SAMPLES      DEMO_AI_PCM_SAMPLES_20MS
 #define DEMO_AI_AUDIO_FRAME_BYTES        DEMO_AI_PCM_BYTES_20MS
+#if TIRTC_BOARD_NT26F9D0 && DEMO_AI_AUDIO_AEC_ENABLE
+#define DEMO_AI_AUDIO_DEVICE_PLAY_MAX_SAMPLES (DEMO_AI_AUDIO_SAMPLE_RATE * 120U / 1000U)
+#endif
 #define DEMO_AI_AUDIO_WARMUP_MS          80U
 #define DEMO_AI_AUDIO_SESSION_WARMUP_MS  1280U
 
@@ -129,6 +132,10 @@ int demo_ai_audio_record_20ms(
     int16_t pcm[DEMO_AI_AUDIO_FRAME_SAMPLES]);
 #if DEMO_AI_AUDIO_AEC_ENABLE && TIRTC_F9_WX_CAPTURE_RING
 /* WeChat AEC retains the acquisition timestamp across queued frames. */
+#if TIRTC_F9_DEV_VIDEO_AUDIO
+int demo_ai_audio_record_device_video_20ms(const demo_ai_audio_lease_t *lease,
+    int16_t pcm[DEMO_AI_AUDIO_FRAME_SAMPLES], uint32_t *capture_ms);
+#endif
 int demo_ai_audio_record_wechat_20ms(const demo_ai_audio_lease_t *lease,
     int16_t pcm[DEMO_AI_AUDIO_FRAME_SAMPLES], uint32_t *capture_ms);
 #endif
@@ -149,10 +156,11 @@ int demo_ai_audio_discard_capture_timed(const demo_ai_audio_lease_t *lease,
  * Queues PCM for asynchronous playback. Liot_AudioPlay() copies the input
  * into its internal queue before returning, so the caller may immediately
  * reuse pcm. Each submission is limited to even counts of 2..320 samples
- * (ordinary I2S DMA requires four-byte alignment); the AI worker
- * owns bounded buffering and pacing. AEC copies the entire block into its
- * bounded ring or returns PLAY_BUSY without accepting any prefix. Other
- * non-zero returns report errors.
+ * (ordinary I2S DMA requires four-byte alignment). On F9 in AEC mode,
+ * the DEVICE lease can queue up to 120 ms of previously decoded audio at
+ * once. The worker still feeds 40 ms DMA slots. AEC copies the entire
+ * block into its ring or returns PLAY_BUSY without accepting any prefix.
+ * Other non-zero returns report errors.
  */
 int demo_ai_audio_play(const demo_ai_audio_lease_t *lease,
                        const int16_t *pcm, uint32_t samples);

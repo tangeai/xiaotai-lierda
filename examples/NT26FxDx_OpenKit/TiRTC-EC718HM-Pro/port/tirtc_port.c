@@ -567,6 +567,30 @@ static void port_tick(void *context)
     lv_tick_inc(PORT_TICK_MS);
 }
 
+#if TIRTC_VIDEO_ACTIVE_GUI_PRIORITY_ENABLE
+static uint8_t port_requested_gui_priority(void)
+{
+#if TIRTC_F9_AV_FOCUS
+    if (tirtc_ui_connected_video_visible()) return 21U;
+    if (tirtc_ui_native_voice_visible()) return 11U;
+#else
+    if (tirtc_ui_connected_video_visible()) return 11U;
+#endif
+    return PORT_TASK_PRIORITY;
+}
+static void port_update_gui_priority(uint8_t *current_priority)
+{
+    const uint8_t priority = port_requested_gui_priority();
+    if (priority != *current_priority) {
+        /* F9D_D's API writes the previous value, including on transitions
+         * directly between visible call types. Retry a failed switch. */
+        uint8_t old_priority;
+        if (liot_rtos_task_change_priority(s_ui_task, priority, &old_priority) == LIOT_OSI_SUCCESS)
+            *current_priority = priority;
+    }
+}
+#endif
+
 static void port_ui_task(void *context)
 {
     int result;
@@ -615,7 +639,7 @@ static void port_ui_task(void *context)
     heartbeat_tick = lv_tick_get();
     s_video_stats.tick = heartbeat_tick;
 #if TIRTC_VIDEO_ACTIVE_GUI_PRIORITY_ENABLE
-    bool active_video_priority = false;
+    uint8_t active_gui_priority = PORT_TASK_PRIORITY;
 #endif
     tirtc_ui_video_stats(&s_video_stats.previous);
     liot_trace("[tirtc] UI ready: 320x240 hardware landscape / ST7789 RGB565 + FT6336");
@@ -633,19 +657,7 @@ static void port_ui_task(void *context)
 #endif
         tirtc_ui_process();
 #if TIRTC_VIDEO_ACTIVE_GUI_PRIORITY_ENABLE
-        bool visible_video = tirtc_ui_connected_video_visible();
-        if (visible_video != active_video_priority) {
-            /* Match the other media workers while the connected video is
-             * visible. F9D_D's priority API always writes the old value. */
-            uint8_t old_priority;
-#if TIRTC_F9_AV_FOCUS
-            uint8_t priority = visible_video ? 21U : PORT_TASK_PRIORITY;
-#else
-            uint8_t priority = visible_video ? 11U : PORT_TASK_PRIORITY;
-#endif
-            if (liot_rtos_task_change_priority(s_ui_task, priority, &old_priority) == LIOT_OSI_SUCCESS)
-                active_video_priority = visible_video;
-        }
+        port_update_gui_priority(&active_gui_priority);
 #endif
 #if TIRTC_VIDEO_PERF_DIAGNOSTICS
         tirtc_video_perf_end(process_scope);

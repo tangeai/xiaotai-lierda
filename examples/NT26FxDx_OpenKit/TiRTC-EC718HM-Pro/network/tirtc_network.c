@@ -24,6 +24,8 @@
 #define REQUEST_RECONNECT 2U
 #define CONNECT_PENDING_TICKS 60000U
 #define ROUTE_STALE_MS 15000U
+#define CALL_RX_RECENT_MS 2000U
+#define CALL_ROUTE_MAX_AGE_MS (2U * ROUTE_STALE_MS)
 #define SIGNAL_STALE_MS 6000U
 #define SIGNAL_LOG_MS 10000U
 #define MANUAL_MIN_MS 5000U
@@ -51,10 +53,12 @@ static bool s_time_service_failure_reported;
 static uint32_t s_time_service_attempt_ms;
 static tirtc_network_snapshot_t s_cache = {false, -1, 1U, false};
 static uint32_t s_cache_sample_ms;
+static uint32_t s_call_rx_generation, s_call_rx_ms;
 static char s_cache_ip[48];
 static tirtc_ui_network_t s_ui_cache;
 static bool s_ui_cache_have, s_ui_cache_expired, s_ui_disconnected;
 static bool s_ui_signal_expired;
+static bool s_ui_publishing, s_ui_publish_again;
 static uint32_t s_signal_sample_ms, s_disconnect_epoch[LIOT_NW_MAX_SIM_NUM];
 /* Only the network worker advances the filter and diagnostic cadence. */
 static tirtc_signal_filter_t s_signal_filter;
@@ -76,24 +80,54 @@ static void clear_signal(tirtc_ui_network_t *snapshot)
     snapshot->signal_snr_db = snapshot->signal_rssi_dbm = 0;
 }
 
+static void copy_signal(tirtc_ui_network_t *to, const tirtc_ui_network_t *from)
+{
+    to->signal_valid = from->signal_valid;
+    to->signal_rsrq_valid = from->signal_rsrq_valid;
+    to->signal_snr_valid = from->signal_snr_valid;
+    to->signal_rssi_valid = from->signal_rssi_valid;
+    to->signal_bars = from->signal_bars;
+    to->signal_dbm = from->signal_dbm;
+    to->signal_rsrq_x2 = from->signal_rsrq_x2;
+    to->signal_snr_db = from->signal_snr_db;
+    to->signal_rssi_dbm = from->signal_rssi_dbm;
+}
+
 static void next_generation(void)
-{ if (++s_cache.generation == 0U) ++s_cache.generation; }
+{
+    if (++s_cache.generation == 0U) ++s_cache.generation;
+    s_call_rx_generation = 0;
+}
+/* Called with the cache locked. A stalled modem must eventually be checked
+ * even when packets keep arriving. Radio/UI freshness uses modem time only. */
+static bool route_fresh_locked(uint32_t now)
+{
+    uint32_t age = now - s_cache_sample_ms;
+    return age < ROUTE_STALE_MS ||
+        (age < CALL_ROUTE_MAX_AGE_MS && s_call_rx_generation == s_cache.generation &&
+         now - s_call_rx_ms < CALL_RX_RECENT_MS);
+}
+void tirtc_network_note_call_rx(uint32_t route_generation, int sim_id)
+{
+    liot_rtos_enter_critical();
+    uint32_t now = liot_rtos_get_system_tick();
+    if (s_cache.ready && route_generation == s_cache.generation &&
+        sim_id == s_cache.sim_id && route_fresh_locked(now)) {
+        s_call_rx_generation = route_generation;
+        s_call_rx_ms = now;
+    }
+    liot_rtos_exit_critical();
+}
 void tirtc_network_get_snapshot(tirtc_network_snapshot_t *out)
 {
-    uint32_t sampled, now;
     if (!out) return;
     liot_rtos_enter_critical();
-    *out = s_cache; sampled = s_cache_sample_ms;
-    liot_rtos_exit_critical();
-    now = liot_rtos_get_system_tick();
-    if (out->ready && (uint32_t)(now - sampled) >= ROUTE_STALE_MS) {
-        liot_rtos_enter_critical();
-        if (s_cache.ready && s_cache_sample_ms == sampled && s_cache.generation == out->generation) {
-            s_cache.ready = false; next_generation();
-        }
-        *out = s_cache;
-        liot_rtos_exit_critical();
+    if (s_cache.ready && !route_fresh_locked(liot_rtos_get_system_tick())) {
+        s_cache.ready = false;
+        next_generation();
     }
+    *out = s_cache;
+    liot_rtos_exit_critical();
 }
 bool tirtc_network_is_ready(void)
 { tirtc_network_snapshot_t s; tirtc_network_get_snapshot(&s); return s.ready; }
@@ -101,28 +135,34 @@ bool tirtc_network_time_ready(void)
 { tirtc_network_snapshot_t s; tirtc_network_get_snapshot(&s); return s.time_valid; }
 void tirtc_network_set_time_valid(bool valid)
 { liot_rtos_enter_critical(); s_cache.time_valid = valid; liot_rtos_exit_critical(); }
-static bool update_route(uint8_t sim, tirtc_ui_network_t *snapshot,
-                         uint32_t disconnect_epoch, uint32_t signal_sampled)
+/* Commit authoritative modem state before optional, synchronous display queries. */
+static uint32_t update_route(uint8_t sim, tirtc_ui_network_t *snapshot, uint32_t disconnect_epoch)
 {
-    uint32_t now = liot_rtos_get_system_tick();
     int slot = sim <= LIOT_SIM_2 ? (int)sim : -1;
-    bool accepted = true;
-    if (has_signal(snapshot) && (uint32_t)(now - signal_sampled) >= SIGNAL_STALE_MS)
-        clear_signal(snapshot);
+    uint32_t signal_sampled = 0;
     liot_rtos_enter_critical();
+    uint32_t now = liot_rtos_get_system_tick();
     /* A PDP callback can arrive while any synchronous modem query is waiting.
      * Never resurrect its old IP/registration with a pre-disconnect sample. */
-    if (slot >= 0 && s_disconnect_epoch[slot] != disconnect_epoch) {
-        accepted = false;
+    bool accepted = slot < 0 || s_disconnect_epoch[slot] == disconnect_epoch;
+    if (!accepted) {
         snapshot->network_status_valid = snapshot->network_connected = false;
         snapshot->network_connecting = false;
         snapshot->registration = TIRTC_REG_UNKNOWN;
         snapshot->ip_address[0] = 0;
-        clear_signal(snapshot);
         strcpy(snapshot->network_message, "移动数据连接已中断，正在恢复");
     }
-    if (s_cache.ready != snapshot->network_connected || s_cache.sim_id != slot ||
-        (snapshot->network_connected && strcmp(s_cache_ip, snapshot->ip_address))) next_generation();
+    bool changed = s_cache.ready != snapshot->network_connected || s_cache.sim_id != slot ||
+        (snapshot->network_connected && strcmp(s_cache_ip, snapshot->ip_address));
+    if (changed) next_generation();
+    if (accepted && !changed && s_ui_cache_have && !s_ui_cache_expired &&
+        snapshot->sim_state == TIRTC_SIM_READY && snapshot->registration == s_ui_cache.registration) {
+        memcpy(snapshot->operator_name, s_ui_cache.operator_name, sizeof(snapshot->operator_name));
+        if (has_signal(&s_ui_cache) && now - s_signal_sample_ms < SIGNAL_STALE_MS) {
+            copy_signal(snapshot, &s_ui_cache);
+            signal_sampled = s_signal_sample_ms;
+        }
+    }
     s_cache.ready = snapshot->network_connected; s_cache.sim_id = slot;
     s_cache_sample_ms = now;
     s_ui_cache = *snapshot; s_ui_cache_have = true; s_ui_cache_expired = false; s_ui_disconnected = false;
@@ -131,41 +171,99 @@ static bool update_route(uint8_t sim, tirtc_ui_network_t *snapshot,
         strncpy(s_cache_ip, snapshot->ip_address, sizeof(s_cache_ip) - 1U);
         s_cache_ip[sizeof(s_cache_ip) - 1U] = 0;
     } else s_cache_ip[0] = 0;
+    uint32_t generation = accepted ? s_cache.generation : 0;
     liot_rtos_exit_critical();
-    return accepted;
+    if (!accepted) TIRTC_LOG_DEBUG("[NET41] discarded poll interrupted by PDP disconnect");
+    return generation;
+}
+
+/* The radio panel is only valid for the original modem sample. A late display
+ * query can never renew routing or overwrite invalidation by the PDP callback. */
+static bool display_current_locked(uint8_t sim, uint32_t epoch, uint32_t generation, uint32_t now)
+{
+    return s_cache.sim_id == (int)sim && s_cache.generation == generation &&
+        s_disconnect_epoch[sim] == epoch && !s_ui_cache_expired &&
+        now - s_cache_sample_ms < ROUTE_STALE_MS;
+}
+
+static bool display_poll_allowed(uint8_t sim, uint32_t epoch, uint32_t generation)
+{
+    liot_rtos_enter_critical();
+    uint32_t now = liot_rtos_get_system_tick();
+    bool allowed = display_current_locked(sim, epoch, generation, now) &&
+        !(s_cache.ready && s_call_rx_generation == generation && now - s_call_rx_ms < CALL_RX_RECENT_MS);
+    liot_rtos_exit_critical();
+    return allowed;
+}
+
+static bool update_display(uint8_t sim, uint32_t epoch, uint32_t generation,
+                           tirtc_ui_network_t *snapshot, uint32_t signal_sampled)
+{
+    liot_rtos_enter_critical();
+    uint32_t now = liot_rtos_get_system_tick();
+    bool current = display_current_locked(sim, epoch, generation, now);
+    if (current) {
+        if (now - signal_sampled >= SIGNAL_STALE_MS) clear_signal(snapshot);
+        copy_signal(&s_ui_cache, snapshot);
+        memcpy(s_ui_cache.operator_name, snapshot->operator_name, sizeof(s_ui_cache.operator_name));
+        s_signal_sample_ms = signal_sampled; s_ui_signal_expired = false;
+    }
+    liot_rtos_exit_critical();
+    return current;
+}
+/* The heartbeat and modem worker can update the cache concurrently. Only
+ * one caller submits to the mailbox; it drains a newer update before exit. */
+static void publish_ui_cache(void)
+{
+    tirtc_ui_network_t ui;
+    liot_rtos_enter_critical();
+    if (s_ui_publishing) {
+        s_ui_publish_again = true;
+        liot_rtos_exit_critical();
+        return;
+    }
+    s_ui_publishing = true;
+    do {
+        ui = s_ui_cache;
+        s_ui_publish_again = false;
+        liot_rtos_exit_critical();
+        (void)tirtc_ui_publish_network(&ui);
+        liot_rtos_enter_critical();
+    } while (s_ui_publish_again);
+    s_ui_publishing = false;
+    liot_rtos_exit_critical();
 }
 void tirtc_network_publish(void)
 {
     tirtc_network_snapshot_t route;
-    tirtc_ui_network_t ui;
     uint32_t now;
     bool disconnected = false, route_expired = false, publish = false;
     tirtc_network_get_snapshot(&route); /* expire public ready/generation first */
-    now = liot_rtos_get_system_tick();
     liot_rtos_enter_critical();
     if (s_ui_cache_have) {
+        /* Sample time with the cache: a worker refresh can advance its tick. */
+        now = liot_rtos_get_system_tick();
         disconnected = s_ui_disconnected;
         route_expired = !s_ui_cache_expired &&
                         (uint32_t)(now - s_cache_sample_ms) >= ROUTE_STALE_MS;
         if (disconnected || route_expired) {
-            ui = s_ui_cache;
-            ui.network_status_valid = false; ui.network_connected = false;
-            ui.network_connecting = false; ui.ip_address[0] = 0;
-            clear_signal(&ui);
-            strcpy(ui.network_message, disconnected ? "移动数据连接已中断，正在恢复" : "网络状态采集超时，当前连接未知");
-            s_ui_cache = ui; s_ui_cache_expired = true;
+            s_ui_cache.network_status_valid = false; s_ui_cache.network_connected = false;
+            s_ui_cache.network_connecting = false; s_ui_cache.ip_address[0] = 0;
+            clear_signal(&s_ui_cache);
+            strcpy(s_ui_cache.network_message, disconnected ? "移动数据连接已中断，正在恢复" : "网络状态采集超时，当前连接未知");
+            s_ui_cache_expired = true;
             s_ui_signal_expired = true; s_ui_disconnected = false; publish = true;
         } else if (!s_ui_signal_expired && has_signal(&s_ui_cache) &&
                    (uint32_t)(now - s_signal_sample_ms) >= SIGNAL_STALE_MS) {
             /* A slow modem call must not leave old full bars on screen.
              * Expiring radio data alone does not tear down a valid PDP. */
-            ui = s_ui_cache; clear_signal(&ui); s_ui_cache = ui;
+            clear_signal(&s_ui_cache);
             s_ui_signal_expired = true; publish = true;
         }
     }
     liot_rtos_exit_critical();
     if (publish) {
-        (void)tirtc_ui_publish_network(&ui);
+        publish_ui_cache();
         if (disconnected || route_expired) {
             tirtc_status_event(disconnected ? "移动数据连接中断" : "网络状态采集超时");
             liot_trace("[network10] cached UI invalidated: %s", disconnected ? "disconnect event" : "sample expired");
@@ -229,12 +327,8 @@ static void copy_text(char *to, size_t capacity, const char *from, size_t availa
 
 /* Report actual transitions only. Signal-strength fluctuations do not flood
  * the event page, and identifiers/APN/passwords are never printed here. */
-static void publish_network(uint8_t sim, tirtc_ui_network_t *snapshot,
-                            uint32_t disconnect_epoch, uint32_t signal_sampled)
+static void report_network(const tirtc_ui_network_t *snapshot)
 {
-    if (!update_route(sim, snapshot, disconnect_epoch, signal_sampled)) {
-        liot_trace("[NET41] discarded poll interrupted by PDP disconnect");
-    }
     if (!snapshot->signal_valid) memset(&s_signal_filter, 0, sizeof(s_signal_filter));
     if (!s_last_event.have || s_last_event.valid != snapshot->network_status_valid ||
         s_last_event.connected != snapshot->network_connected ||
@@ -254,7 +348,7 @@ static void publish_network(uint8_t sim, tirtc_ui_network_t *snapshot,
         copy_text(s_last_event.message, sizeof(s_last_event.message), snapshot->network_message,
                   sizeof(snapshot->network_message));
     }
-    (void)tirtc_ui_publish_network(snapshot);
+    publish_ui_cache();
 }
 
 static tirtc_ui_sim_state_t sim_state(liot_sim_status_e status)
@@ -404,6 +498,14 @@ static void read_data(uint8_t sim, data_sample_t *sample)
     sample->no_dynamic = sample->result == LIOT_DATACALL_CFW_PDP_CTX_GET_ERR;
     sample->active = liot_datacall_get_sim_profile_is_active(sim, NETWORK_CID);
     if (!sample->active) return;
+#if defined(TIRTC_BOARD_NT26F9D0) && TIRTC_BOARD_NT26F9D0
+    /* F9D_D 1.7.0 default PDN repeats the same CID1 bearer query. Use the
+     * first reply when independently active and its address fields agree. */
+    int families = (sample->info.v4.state == 1 ? LIOT_DATA_TYPE_IP : 0) |
+                   (sample->info.v6.state == 1 ? LIOT_DATA_TYPE_IPV6 : 0);
+    if (sample->valid && sample->info.ip_version == families && has_address(&sample->info))
+        return;
+#endif
     memset(&pdn, 0, sizeof(pdn));
     if (liot_datacall_get_default_pdn_info(sim, &pdn) != LIOT_DATACALL_SUCCESS ||
         pdn.ip_version < LIOT_DATA_TYPE_IP || pdn.ip_version > LIOT_DATA_TYPE_IPV4V6)
@@ -510,10 +612,9 @@ static void network_poll_once(bool reconnect)
     tirtc_ui_network_t snapshot;
     liot_sim_status_e card = LIOT_SIM_STATUS_UNKNOW;
     liot_nw_reg_status_info_s reg;
-    liot_nw_operator_info_s operator;
     data_sample_t data;
     uint8_t sim = LIOT_SIM_INVALID;
-    uint32_t epochs[LIOT_NW_MAX_SIM_NUM], signal_sampled = 0;
+    uint32_t epochs[LIOT_NW_MAX_SIM_NUM];
     memset(&snapshot, 0, sizeof(snapshot));
     memset(&reg, 0, sizeof(reg));
     reg.data_reg.state = LIOT_NW_REG_STATE_UNKNOWN;
@@ -527,7 +628,9 @@ static void network_poll_once(bool reconnect)
     if (liot_sim_get_slot(&sim) != LIOT_SIM_SUCCESS || sim > LIOT_SIM_2) {
         reset_recovery(LIOT_SIM_INVALID);
         MESSAGE(&snapshot, "当前 SIM 状态读取失败");
-        publish_network(LIOT_SIM_INVALID, &snapshot, 0, 0); return;
+        (void)update_route(LIOT_SIM_INVALID, &snapshot, 0);
+        report_network(&snapshot);
+        return;
     }
     if (sim != s_route_sim) reset_recovery(sim);
     if (liot_sim_get_card_status(sim, &card) == LIOT_SIM_SUCCESS)
@@ -538,22 +641,15 @@ static void network_poll_once(bool reconnect)
         if (snapshot.sim_state == TIRTC_SIM_ABSENT) MESSAGE(&snapshot, "未检测到 SIM 卡");
         else if (snapshot.sim_state == TIRTC_SIM_UNKNOWN) MESSAGE(&snapshot, "SIM 状态未知，请稍后刷新");
         else MESSAGE(&snapshot, "SIM 未就绪，请检查 SIM 状态");
-        publish_network(sim, &snapshot, epochs[sim], 0); return;
+        (void)update_route(sim, &snapshot, epochs[sim]);
+        report_network(&snapshot);
+        return;
     }
     if (liot_nw_get_reg_status(sim, &reg) == LIOT_NW_SUCCESS) {
         snapshot.registration = registration(reg.data_reg.state);
         snapshot.network_roaming = snapshot.registration == TIRTC_REG_ROAMING;
         if (registered(&snapshot) && reg.data_reg.act == LIOT_NW_ACCESS_TECH_E_UTRAN)
             copy_text(snapshot.network_type, sizeof(snapshot.network_type), "4G LTE", sizeof("4G LTE"));
-    }
-    if (registered(&snapshot)) {
-        signal_sampled = read_signal(sim, &snapshot);
-        memset(&operator, 0, sizeof(operator));
-        if (liot_nw_get_operator_name(sim, &operator) == LIOT_NW_SUCCESS) {
-            if (operator.long_oper_name[0])
-                copy_text(snapshot.operator_name, sizeof(snapshot.operator_name), operator.long_oper_name, sizeof(operator.long_oper_name));
-            else copy_text(snapshot.operator_name, sizeof(snapshot.operator_name), operator.short_oper_name, sizeof(operator.short_oper_name));
-        }
     }
     read_data(sim, &data);
     if (data.valid || data.no_dynamic) snapshot.network_status_valid = true;
@@ -568,8 +664,9 @@ static void network_poll_once(bool reconnect)
             snapshot.network_connecting = false; snapshot.ip_address[0] = 0;
             MESSAGE(&snapshot, "SIM 状态已变化，等待重新确认");
             reset_recovery(LIOT_SIM_INVALID);
-            clear_signal(&snapshot);
-            publish_network(LIOT_SIM_INVALID, &snapshot, 0, 0); return;
+            (void)update_route(LIOT_SIM_INVALID, &snapshot, 0);
+            report_network(&snapshot);
+            return;
         }
     }
     if (!registered(&snapshot)) s_pending = false;
@@ -600,7 +697,30 @@ static void network_poll_once(bool reconnect)
         else if (s_retry_wait && !snapshot.network_connected && !s_pending && registered(&snapshot) && (data.valid || data.no_dynamic))
             MESSAGE(&snapshot, "数据连接未完成，等待自动重试");
     }
-    publish_network(sim, &snapshot, epochs[sim], signal_sampled);
+    uint32_t generation = update_route(sim, &snapshot, epochs[sim]);
+    /* Show a new data loss immediately, even if the optional radio poll stalls. */
+    bool published_down = !snapshot.network_connected && s_last_event.have && s_last_event.connected;
+    if (published_down) report_network(&snapshot);
+    if (generation && registered(&snapshot) && display_poll_allowed(sim, epochs[sim], generation)) {
+        uint32_t signal_sampled = read_signal(sim, &snapshot);
+        /* Media may have started while the signal query was outstanding. */
+        if (display_poll_allowed(sim, epochs[sim], generation)) {
+            liot_nw_operator_info_s operator;
+            memset(&operator, 0, sizeof(operator));
+            snapshot.operator_name[0] = 0;
+            if (liot_nw_get_operator_name(sim, &operator) == LIOT_NW_SUCCESS) {
+                if (operator.long_oper_name[0])
+                    copy_text(snapshot.operator_name, sizeof(snapshot.operator_name), operator.long_oper_name, sizeof(operator.long_oper_name));
+                else copy_text(snapshot.operator_name, sizeof(snapshot.operator_name), operator.short_oper_name, sizeof(operator.short_oper_name));
+            }
+        }
+        if (!update_display(sim, epochs[sim], generation, &snapshot, signal_sampled)) {
+            tirtc_network_publish();
+            return;
+        }
+        if (published_down) publish_ui_cache();
+    }
+    if (!published_down) report_network(&snapshot);
 }
 
 static unsigned take_requests(void)

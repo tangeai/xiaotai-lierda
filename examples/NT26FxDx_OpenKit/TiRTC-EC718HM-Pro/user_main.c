@@ -133,7 +133,8 @@ static int app_ui_action(const tirtc_ui_action_t *action, void *context)
     if (action->type == TIRTC_ACTION_REFRESH_CONTACTS) return tirtc_contacts_action(action);
     if (action->type == TIRTC_ACTION_CALL_AUDIO || action->type == TIRTC_ACTION_CALL_VIDEO ||
         action->type == TIRTC_ACTION_ACCEPT_CALL || action->type == TIRTC_ACTION_REJECT_CALL ||
-        action->type == TIRTC_ACTION_HANGUP || action->type == TIRTC_ACTION_SET_VIDEO_ENABLED)
+        action->type == TIRTC_ACTION_HANGUP || action->type == TIRTC_ACTION_CANCEL_CALL ||
+        action->type == TIRTC_ACTION_SET_VIDEO_ENABLED)
         return tirtc_calls_action(action);
     if (action->type == TIRTC_ACTION_AI_START) {
         int result;

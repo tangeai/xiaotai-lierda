@@ -109,9 +109,9 @@ uint32_t dev_playout_target_ms(const dev_playout_t *p)
     return p->target_ms;
 }
 
-bool dev_playout_should_start(dev_playout_t *p, uint32_t queued_ms,
-                              uint32_t queued_slots, uint32_t capacity,
-                              uint32_t now_ms)
+bool dev_playout_should_start_with_timeout(dev_playout_t *p, uint32_t queued_ms,
+                                           uint32_t queued_slots, uint32_t capacity,
+                                           uint32_t now_ms, uint32_t timeout_ms)
 {
     uint32_t wait_limit, reserve;
 
@@ -125,8 +125,7 @@ bool dev_playout_should_start(dev_playout_t *p, uint32_t queued_ms,
         p->waiting = true;
         p->wait_since_ms = now_ms;
     }
-    wait_limit = p->target_ms > DEV_PLAYOUT_WAIT_MIN_MS ?
-        p->target_ms : DEV_PLAYOUT_WAIT_MIN_MS;
+    wait_limit = p->target_ms > timeout_ms ? p->target_ms : timeout_ms;
     reserve = capacity / 4U;
     if (reserve == 0U) reserve = 1U;
     if (queued_ms >= p->target_ms ||
@@ -137,6 +136,14 @@ bool dev_playout_should_start(dev_playout_t *p, uint32_t queued_ms,
         return true;
     }
     return false;
+}
+
+bool dev_playout_should_start(dev_playout_t *p, uint32_t queued_ms,
+                              uint32_t queued_slots, uint32_t capacity,
+                              uint32_t now_ms)
+{
+    return dev_playout_should_start_with_timeout(p, queued_ms, queued_slots, capacity,
+                                                 now_ms, DEV_PLAYOUT_WAIT_MIN_MS);
 }
 
 void dev_playout_started(dev_playout_t *p)

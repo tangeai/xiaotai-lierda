@@ -77,12 +77,16 @@ int tirtc_keys_poll(uint32_t now_ms)
         return 0;
     }
     if ((uint32_t)(now_ms - s_candidate_since) < KEY_DEBOUNCE_MS) return 0;
+    if (!raw) {
+        /* A brief chord can disarm the keys without changing s_stable. */
+        s_stable = 0;
+        s_armed = true;
+        s_active = 0;
+        return 0;
+    }
     if (s_stable != raw) {
         s_stable = raw;
-        if (!raw) {
-            s_armed = true;
-            s_active = 0;
-        } else if (s_armed && raw != 3U) {
+        if (s_armed && raw != 3U) {
             s_active = raw;
             s_repeat_due = now_ms + KEY_REPEAT_START_MS;
             return raw == 1U ? -1 : 1;

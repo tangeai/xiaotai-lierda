@@ -3,9 +3,17 @@
  * A-law network frames and bounded 8/16 kHz A-law downlink.
  * The control task submits playback then captures; only network TX is separate. */
 #include "calls_audio.h"
+#if TIRTC_F9_DEV_VIDEO_AUDIO
+#include "tirtc_calls.h"
+static bool s_device_video_audio;
+#endif
 #include "g711_codec.h"
 #if TIRTC_DEV_OPUS_ENABLE
 #include "dev_opus_codec.h"
+#if TIRTC_BOARD_NT26F9D0 && DEMO_AI_AUDIO_AEC_ENABLE && \
+    CALLS_DEV_OPUS_MAX_DECODE_SAMPLES > DEMO_AI_AUDIO_DEVICE_PLAY_MAX_SAMPLES
+#error F9 DEVICE playback must accept a complete decoded Opus packet
+#endif
 #endif
 #if TIRTC_DEV_OPUS_ENABLE || TIRTC_F9_WX_ADAPTIVE_PLAYOUT
 #include "dev_playout.h"
@@ -28,7 +36,13 @@
 #define CALL_TX_QUEUE_DEPTH 8U
 #define WX_PLAY_RETRY_CACHE (TIRTC_F9_WX_PLAY_RETRY_CACHE && DEMO_AI_AUDIO_AEC_ENABLE)
 #if TIRTC_DEV_OPUS_ENABLE
-#define DEV_RX_SLOTS 32U
+#define DEV_RX_ORDINARY_SLOTS 32U
+#if TIRTC_BOARD_NT26F9D0 && TIRTC_F9_DEV_VIDEO_AUDIO
+#define DEV_RX_VIDEO_BURST_SLOTS 12U
+#else
+#define DEV_RX_VIDEO_BURST_SLOTS 0U
+#endif
+#define DEV_RX_SLOTS (DEV_RX_ORDINARY_SLOTS + DEV_RX_VIDEO_BURST_SLOTS)
 #define DEV_ALAW_MAX_BYTES 640U
 #define DEV_TX_MAX_AGE_MS 300U
 #define DEV_CAPTURE_STACK (64U*1024U)
@@ -126,9 +140,13 @@ typedef struct {
     uint16_t length, samples;
     uint8_t media, flags, state;
     uint32_t generation, epoch, timestamp;
-    uint8_t payload[CALLS_DEV_OPUS_MAX_PACKET];
 } dev_rx_packet_t;
 static dev_rx_packet_t s_dev_rx[DEV_RX_SLOTS];
+static uint8_t s_dev_rx_payload[DEV_RX_ORDINARY_SLOTS][CALLS_DEV_OPUS_MAX_PACKET];
+#if DEV_RX_VIDEO_BURST_SLOTS
+/* Reserve only enough bytes for one 20-ms A-law packet in each extra slot. */
+static uint8_t s_dev_rx_video_payload[DEV_RX_VIDEO_BURST_SLOTS][DEMO_AI_AUDIO_FRAME_SAMPLES];
+#endif
 static uint8_t s_dev_fifo[DEV_RX_SLOTS];
 static uint32_t s_dev_head, s_dev_count, s_dev_samples, s_dev_producers, s_dev_epoch;
 static int s_dev_pending_slot=-1;
@@ -139,6 +157,8 @@ static dev_playout_t s_dev_playout;
 static calls_dev_opus_context_t s_dev_opus=CALLS_DEV_OPUS_CONTEXT_INIT;
 static liot_task_t s_dev_capture_task;
 static liot_sem_t s_dev_capture_wake;
+static demo_tirtc_owner_e s_deferred_stop_owner;
+static uint32_t s_deferred_stop_generation;
 #endif
 /* DEV-only local counters; PCM is inspected without changing it.
  * Preserve bounded window resets without periodic serial output. */
@@ -165,6 +185,13 @@ typedef struct {
     uint8_t payload[CALL_NETWORK_SAMPLES_8K];
 #endif
 } call_tx_job_t;
+#define WX_VIDEO_G711_PAIR (TIRTC_BOARD_NT26F9D0 && TIRTC_DEV_OPUS_ENABLE && TIRTC_F9_AV_FOCUS)
+#if WX_VIDEO_G711_PAIR
+#define WX_VIDEO_FIRST_AUDIO_WAIT_MS 440U
+/* The F9 video application's existing TX slots are sized for device Opus. */
+typedef char wx_pair_fits[(sizeof(((call_tx_job_t *)0)->payload)>=2U*CALL_NETWORK_SAMPLES_8K)?1:-1];
+static uint32_t s_wx_video_generation;
+#endif
 /* Each slot has one task owner. Reset only before capture admission opens.
  * No diagnostic heap allocation and no heap query/printing under critical. */
 static struct { uint32_t at; bool seen, terminal; } s_failure_log[FAIL_COUNT];
@@ -180,7 +207,7 @@ typedef struct {
     uint32_t cap_try, cap_ok, cap_timeout, cap_busy, cap_fail, cap_stale, cap_max_ms;
     uint32_t encode_fail, txq_ok, txq_drop, tx_ok, tx_busy, tx_fail, tx_stale, tx_max_ms;
     uint32_t wx_tx_packets, wx_first_send_ms;
-    uint32_t wx_last_pts, wx_pts_gap_count, wx_pts_gap_ms, wx_pts_max_ms, wx_pts_nonmono;
+    uint32_t wx_last_packet_ms, wx_last_pts, wx_pts_gap_count, wx_pts_gap_ms, wx_pts_max_ms, wx_pts_nonmono;
     uint32_t rx_in, rx_ok, rx_format, rx_muted, rx_full, rx_stale;
     uint32_t rx_pcm, full_pcm, discard_pcm, drop_pcm;
     uint32_t play_ok, play_busy, play_fail, play_pcm, rebuffer, starve;
@@ -202,6 +229,8 @@ static call_audio_media_t s_audio_media;
 static struct {
     bool holding, slow_seen;
     uint32_t hold_at, slow_at;
+    bool playback_latched, playback_holding;
+    uint32_t playback_at;
 } s_audio_qos;
 #if TIRTC_CALL_MEDIA_DIAGNOSTICS
 static struct {
@@ -367,6 +396,22 @@ bool calls_audio_video_should_defer(demo_tirtc_owner_e owner,uint32_t generation
         defer=now()-s_audio_qos.hold_at<AUDIO_VIDEO_HOLD_MS;
         if(!defer)s_audio_qos.holding=false;
     }
+    /* Offer the backed-up speaker one bounded drain window. A sustained
+     * backlog must not renew it; rearm only after the queue recovers. */
+    if(owner==DEMO_TIRTC_OWNER_WECHAT&&s_running&&audio_session_locked(owner,generation)&&
+       speaker_allowed_locked()&&!s_mute_pending&&!s_draining){
+        if(s_count<RX_BYTES/4U&&s_segment_count<RX_SEGMENTS/4U)
+            s_audio_qos.playback_latched=false;
+        if(!s_audio_qos.playback_latched&&
+           (s_count>=RX_BYTES/2U||s_segment_count>=RX_SEGMENTS/2U)){
+            s_audio_qos.playback_latched=s_audio_qos.playback_holding=true;
+            s_audio_qos.playback_at=now();
+        }
+        if(s_audio_qos.playback_holding){
+            s_audio_qos.playback_holding=now()-s_audio_qos.playback_at<AUDIO_VIDEO_HOLD_MS;
+            defer=defer||s_audio_qos.playback_holding;
+        }
+    }
     liot_rtos_exit_critical();
     return defer;
 }
@@ -378,12 +423,14 @@ static uint8_t effective_mic_level_locked(void)
 static void dev_diagnostic_record(demo_tirtc_owner_e owner,uint32_t generation,
                                   int result,uint32_t duration,bool current)
 {
-    uint32_t i,peak=0;uint64_t absolute=0;
     if(owner!=DEMO_TIRTC_OWNER_DEV_CHAT)return;
+#if TIRTC_CALL_MEDIA_DIAGNOSTICS || TIRTC_ENABLE_DEBUG_LOG
+    uint32_t i,peak=0;uint64_t absolute=0;
     if(!result)for(i=0;i<DEMO_AI_AUDIO_FRAME_SAMPLES;i++){
         int32_t sample=s_capture[i];uint32_t magnitude=(uint32_t)(sample<0?-sample:sample);
         absolute+=magnitude;if(magnitude>peak)peak=magnitude;
     }
+#endif
     liot_rtos_enter_critical();
     if(s_dev_diagnostic.generation==generation){
         s_dev_diagnostic.record_ret=result;
@@ -391,9 +438,11 @@ static void dev_diagnostic_record(demo_tirtc_owner_e owner,uint32_t generation,
         if(!result){
             s_dev_diagnostic.record_ok++;
             if(!current)s_dev_diagnostic.record_stale++;
+#if TIRTC_CALL_MEDIA_DIAGNOSTICS || TIRTC_ENABLE_DEBUG_LOG
             s_dev_diagnostic.pcm_samples+=DEMO_AI_AUDIO_FRAME_SAMPLES;
             s_dev_diagnostic.pcm_absolute+=absolute;
             if(peak>s_dev_diagnostic.pcm_peak)s_dev_diagnostic.pcm_peak=peak;
+#endif
         }else if(result==DEMO_AI_AUDIO_ERR_BUSY)s_dev_diagnostic.record_busy++;
         else s_dev_diagnostic.record_error++;
     }
@@ -443,9 +492,18 @@ static void dev_discard_rx_locked(void)
     s_dev_pending_slot=-1;s_dev_pending_samples=0;s_dev_prebuffering=true;
     dev_playout_init(&s_dev_playout);
 }
+static uint8_t *dev_rx_payload(uint32_t slot)
+{
+#if DEV_RX_VIDEO_BURST_SLOTS
+    if(slot>=DEV_RX_ORDINARY_SLOTS)return s_dev_rx_video_payload[slot-DEV_RX_ORDINARY_SLOTS];
+#endif
+    return s_dev_rx_payload[slot];
+}
+
 static void dev_receive(uint32_t generation,const TIRTCFRAMEINFO *frame,const void *data)
 {
     int samples=0;uint32_t i,epoch,revision,arrival=now();int slot=-1;
+    uint32_t slots=DEV_RX_ORDINARY_SLOTS;
     dev_rx_packet_t *packet;
     /* Inspect packet framing only; no codec state, allocation or HAL work. */
     if(frame&&data&&frame->stream_id==10U&&frame->length&&frame->length<=CALLS_DEV_OPUS_MAX_PACKET){
@@ -468,7 +526,11 @@ static void dev_receive(uint32_t generation,const TIRTCFRAMEINFO *frame,const vo
         AUDIO_MEDIA_ONLY(++s_audio_media.rx_format;);
         ++s_drops;liot_rtos_exit_critical();return;
     }
-    for(i=0;i<DEV_RX_SLOTS;i++)if(!s_dev_rx[i].state){slot=(int)i;break;}
+#if DEV_RX_VIDEO_BURST_SLOTS
+    if(s_device_video_audio && frame->media==TIRTC_AUDIO_ALAW && samples<=DEMO_AI_AUDIO_FRAME_SAMPLES)
+        slots=DEV_RX_SLOTS;
+#endif
+    for(i=0;i<slots;i++)if(!s_dev_rx[i].state){slot=(int)i;break;}
     if(slot<0){
         AUDIO_MEDIA_ONLY(++s_audio_media.rx_full;s_audio_media.full_pcm+=(uint32_t)samples;);
         ++s_drops;liot_rtos_exit_critical();return;
@@ -479,7 +541,7 @@ static void dev_receive(uint32_t generation,const TIRTCFRAMEINFO *frame,const vo
     packet->length=(uint16_t)frame->length;packet->samples=(uint16_t)samples;
     packet->media=frame->media;packet->flags=frame->flags;
     packet->generation=generation;packet->epoch=epoch;packet->timestamp=frame->ts;
-    memcpy(packet->payload,data,frame->length);
+    memcpy(dev_rx_payload((uint32_t)slot),data,frame->length);
     liot_rtos_enter_critical();
     if(audio_session_locked(DEMO_TIRTC_OWNER_DEV_CHAT,generation)&&s_running&&
        speaker_allowed_locked()&&!s_mute_pending&&!s_draining&&
@@ -499,7 +561,7 @@ static void dev_receive(uint32_t generation,const TIRTCFRAMEINFO *frame,const vo
 }
 static int dev_play_one(uint32_t generation)
 {
-    dev_rx_packet_t *packet;uint32_t i,samples,duration,queued;int slot,result;bool current;
+    dev_rx_packet_t *packet;const uint8_t *payload;uint32_t i,samples,duration,queued;int slot,result;bool current;
 #if !DEMO_AI_AUDIO_AEC_ENABLE
     if(!demo_ai_audio_play_done(&s_lease))return 0;
 #endif
@@ -520,16 +582,17 @@ static int dev_play_one(uint32_t generation)
     queued=s_guard&&before(s_tail)?s_tail-now():0;
     if(queued&&queued+duration+1U>PLAY_AHEAD)return 0;
     if(!s_dev_pending_samples){
+        payload=dev_rx_payload((uint32_t)slot);
         if(packet->media==TIRTC_AUDIO_OPUS){
-            result=calls_dev_opus_decode(&s_dev_opus,packet->payload,packet->length,
+            result=calls_dev_opus_decode(&s_dev_opus,payload,packet->length,
                                          s_dev_pcm,CALLS_DEV_OPUS_MAX_DECODE_SAMPLES);
             if(result!=(int)samples)goto dropped;
         }else if(packet->flags==TIRTC_AUDIOSAMPLE_8K16B1C){
             for(i=0;i<packet->length;i++){
-                int16_t value=demo_g711_alaw_decode_sample(packet->payload[i]);
+                int16_t value=demo_g711_alaw_decode_sample(payload[i]);
                 s_dev_pcm[i*2U]=value;s_dev_pcm[i*2U+1U]=value;
             }
-        }else if(demo_g711_alaw_decode(packet->payload,s_dev_pcm,packet->length)!=packet->length)goto dropped;
+        }else if(demo_g711_alaw_decode(payload,s_dev_pcm,packet->length)!=packet->length)goto dropped;
         /* Preserve the last sample if a legacy 16k packet has an odd length;
          * the I2S HAL consumes whole pairs. No silent preamble is inserted. */
         if(samples&1U)s_dev_pcm[samples]=s_dev_pcm[samples-1U];
@@ -584,7 +647,7 @@ static void dev_service_downlink(uint32_t generation)
             AUDIO_MEDIA_ONLY(++s_audio_media.rebuffer;if(!queued)++s_audio_media.starve;);
         }
     }
-    if(s_dev_prebuffering)ready=dev_playout_should_start(&s_dev_playout,(samples+15U)/16U,queued,DEV_RX_SLOTS,now());
+    if(s_dev_prebuffering)ready=dev_playout_should_start(&s_dev_playout,(samples+15U)/16U,queued,DEV_RX_ORDINARY_SLOTS,now());
     if(ready&&queued){s_dev_prebuffering=false;dev_playout_started(&s_dev_playout);}
     liot_rtos_exit_critical();
     if(!ready||!queued)return;
@@ -598,6 +661,9 @@ static void discard_rx(void)
     liot_rtos_enter_critical();
     AUDIO_MEDIA_ONLY(if(s_audio_media.generation)s_audio_media.discard_pcm+=audio_media_pending_pcm_locked(););
     s_read=s_count=0;s_segment_head=s_segment_count=0;
+#if TIRTC_F9_CALL_AUDIO_QOS
+    s_audio_qos.playback_latched=s_audio_qos.playback_holding=false;
+#endif
 #if TIRTC_BOARD_NT26F9D0
     wx_reset_upsample_locked();
 #elif WX_PLAY_RETRY_CACHE
@@ -692,7 +758,12 @@ static bool set_media_focus(bool enabled)
 
 bool calls_audio_set_av_focus(bool enabled)
 {
-    if (!enabled) return set_media_focus(false);
+    if (!enabled) {
+#if WX_VIDEO_G711_PAIR
+        liot_rtos_enter_critical();s_wx_video_generation=0U;liot_rtos_exit_critical();
+#endif
+        return set_media_focus(false);
+    }
     if (!s_owned || !s_running ||
         (s_owner != DEMO_TIRTC_OWNER_DEV_CHAT && s_owner != DEMO_TIRTC_OWNER_WECHAT))
         return false;
@@ -701,6 +772,12 @@ bool calls_audio_set_av_focus(bool enabled)
     if (ready) ready = demo_ai_audio_set_av_focus(&s_lease, true) == 0;
 #endif
     if (!ready) (void)set_media_focus(false);
+#if WX_VIDEO_G711_PAIR
+    /* begin_av_focus only enters here after an active video call opens audio. */
+    liot_rtos_enter_critical();
+    s_wx_video_generation=ready && s_owner==DEMO_TIRTC_OWNER_WECHAT ? s_generation : 0U;
+    liot_rtos_exit_critical();
+#endif
     return ready;
 }
 #endif
@@ -744,13 +821,14 @@ static void tx_send_job(const call_tx_job_t *job)
                         const int32_t elapsed=(int32_t)(pts-s_audio_media.wx_last_pts);
                         if(elapsed<=0)++s_audio_media.wx_pts_nonmono;
                         else {
-                            if(elapsed>22){
+                            if(elapsed>(int32_t)s_audio_media.wx_last_packet_ms+2){
                                 ++s_audio_media.wx_pts_gap_count;
-                                s_audio_media.wx_pts_gap_ms+=(uint32_t)elapsed-20U;
+                                s_audio_media.wx_pts_gap_ms+=(uint32_t)elapsed-s_audio_media.wx_last_packet_ms;
                             }
                             if((uint32_t)elapsed>s_audio_media.wx_pts_max_ms) s_audio_media.wx_pts_max_ms=(uint32_t)elapsed;
                         }
                     }else s_audio_media.wx_first_send_ms=started-s_audio_media.started_at;
+                    s_audio_media.wx_last_packet_ms=job->frame.length/8U;
                     s_audio_media.wx_last_pts=pts;
                 }
             }
@@ -786,11 +864,56 @@ static void tx_send_job(const call_tx_job_t *job)
 finished:
     liot_rtos_enter_critical();s_tx_busy=false;liot_rtos_exit_critical();
 }
+#if WX_VIDEO_G711_PAIR
+static bool wx_video_packet(const call_tx_job_t *job)
+{
+    return job->owner==DEMO_TIRTC_OWNER_WECHAT && job->generation!=0U &&
+           job->frame.stream_id==0U && job->frame.media==TIRTC_AUDIO_ALAW &&
+           job->frame.flags==TIRTC_AUDIOSAMPLE_8K16B1C &&
+           job->frame.length==CALL_NETWORK_SAMPLES_8K;
+}
+
+static bool wx_video_pair_enabled(const call_tx_job_t *job)
+{
+    if (!wx_video_packet(job)) return false;
+    liot_rtos_enter_critical();
+    const bool active=s_wx_video_generation==job->generation && tx_job_current_locked(job);
+    liot_rtos_exit_critical();
+    return active;
+}
+#endif
 static void tx_worker(void *arg)
 {
     call_tx_job_t job;
     (void)arg;
+#if WX_VIDEO_G711_PAIR
+    /* Only this task can own the held packet. A changed revision/owner must
+     * go back through normal send validation, even when read as lookahead. */
+    static call_tx_job_t next;
+    uint32_t first_generation=0U, first_revision=0U;
+    bool held=false;
+    for (;;) {
+        if (!held && liot_rtos_queue_wait(s_tx_queue,(uint8_t *)&job,sizeof(job),LIOT_WAIT_FOREVER)!=LIOT_OSI_SUCCESS)
+            continue;
+        held=false;
+        const bool active=wx_video_pair_enabled(&job);
+        const bool first=job.generation!=first_generation || job.revision!=first_revision;
+        if (active && !first &&
+            liot_rtos_queue_wait(s_tx_queue,(uint8_t *)&next,sizeof(next),DEMO_AI_AUDIO_FRAME_MS)==LIOT_OSI_SUCCESS) {
+            if (wx_video_pair_enabled(&next) && job.generation==next.generation &&
+                job.revision==next.revision && (uint32_t)(next.frame.ts-job.frame.ts)==DEMO_AI_AUDIO_FRAME_MS) {
+                memcpy(job.payload+job.frame.length,next.payload,next.frame.length);
+                job.frame.length+=next.frame.length;
+            } else held=true;
+        }
+        first_generation=active?job.generation:0U;
+        first_revision=active?job.revision:0U;
+        tx_send_job(&job);
+        if (held) job=next;
+    }
+#else
     for(;;)if(liot_rtos_queue_wait(s_tx_queue,(uint8_t *)&job,sizeof(job),LIOT_WAIT_FOREVER)==LIOT_OSI_SUCCESS)tx_send_job(&job);
+#endif
 }
 static void capture_once(
 #if TIRTC_DEV_OPUS_ENABLE
@@ -820,6 +943,14 @@ static void capture_once(
 #if DEMO_AI_AUDIO_AEC_ENABLE && TIRTC_F9_WX_CAPTURE_RING
     uint32_t capture_ms=0U;
     const bool wx_capture=owner==DEMO_TIRTC_OWNER_WECHAT;
+    bool timestamped_capture=wx_capture;
+#if TIRTC_F9_DEV_VIDEO_AUDIO
+    /* Continuous DMA capture also keeps device voice sampling during Opus encoding. */
+    if(owner==DEMO_TIRTC_OWNER_DEV_CHAT){
+        timestamped_capture=true;
+        result=demo_ai_audio_record_device_video_20ms(&lease,s_capture,&capture_ms);
+    }else
+#endif
     if(wx_capture)result=demo_ai_audio_record_wechat_20ms(&lease,s_capture,&capture_ms);
     else
 #endif
@@ -830,7 +961,7 @@ static void capture_once(
      * compress the audio timeline relative to video capture timestamps. */
     if(!result)timestamp=started+duration;
 #if TIRTC_F9_WX_CAPTURE_RING
-    if(!result && wx_capture)timestamp=capture_ms;
+    if(!result && timestamped_capture)timestamp=capture_ms;
 #endif
 #endif
     liot_rtos_enter_critical();
@@ -856,6 +987,15 @@ static void capture_once(
             if(owner==DEMO_TIRTC_OWNER_DEV_CHAT){
                 int bytes;
                 memset(&job,0,sizeof(job));job.owner=owner;job.generation=generation;job.revision=revision;
+                job.frame.media=TIRTC_AUDIO_OPUS;
+#if TIRTC_F9_DEV_VIDEO_AUDIO
+                if(s_device_video_audio && tirtc_dev_call_alaw16_tx(generation)){
+                    for(unsigned i=0;i<CALLS_DEV_OPUS_FRAME_SAMPLES;++i)
+                        job.payload[i]=demo_g711_alaw_encode_sample(s_capture[i]);
+                    bytes=CALLS_DEV_OPUS_FRAME_SAMPLES;
+                    job.frame.media=TIRTC_AUDIO_ALAW;
+                }else
+#endif
                 bytes=calls_dev_opus_encode_20ms(&s_dev_opus,s_capture,job.payload,sizeof(job.payload));
                 if(bytes<=0){
                     (void)fatal_error(FAIL_RECORD,"opus_encode",bytes,0);
@@ -863,7 +1003,7 @@ static void capture_once(
                     AUDIO_MEDIA_ONLY(++s_audio_media.encode_fail;);
                     s_record_busy=false;liot_rtos_exit_critical();return;
                 }
-                job.frame.stream_id=10U;job.frame.media=TIRTC_AUDIO_OPUS;
+                job.frame.stream_id=10U;
                 job.frame.flags=TIRTC_AUDIOSAMPLE_16K16B1C;job.frame.ts=timestamp;job.frame.length=(uint32_t)bytes;
                 job.enqueue_ms=now();
             }else {
@@ -922,11 +1062,64 @@ static void capture_once(
     liot_rtos_enter_critical();s_record_busy=false;liot_rtos_exit_critical();
     if(result<=0)liot_rtos_task_sleep_ms(5);
 }
+int calls_audio_defer_stop(demo_tirtc_owner_e owner,uint32_t generation)
+{
 #if TIRTC_DEV_OPUS_ENABLE
+    bool wake=false;
+    int result=0;
+    liot_rtos_enter_critical();
+    if (audio_session_locked(owner,generation)) {
+        if (!s_dev_capture_task || !s_dev_capture_wake) result=CALLS_AUDIO_STOP_NO_WORKER;
+        else {
+            s_running=false;
+            if (s_deferred_stop_owner!=owner || s_deferred_stop_generation!=generation) {
+                s_deferred_stop_owner=owner;
+                s_deferred_stop_generation=generation;
+                wake=true;
+            }
+            result=DEMO_AI_AUDIO_ERR_BUSY;
+        }
+    }
+    liot_rtos_exit_critical();
+    /* A full wake semaphore already guarantees an outstanding wake-up. */
+    if (wake) (void)liot_rtos_semaphore_release(s_dev_capture_wake);
+    return result;
+#else
+    (void)owner;(void)generation;
+    return CALLS_AUDIO_STOP_NO_WORKER;
+#endif
+}
+
+#if TIRTC_DEV_OPUS_ENABLE
+static bool service_deferred_stop(void)
+{
+    demo_tirtc_owner_e owner;
+    uint32_t generation;
+    liot_rtos_enter_critical();
+    owner=s_deferred_stop_owner;
+    generation=s_deferred_stop_generation;
+    liot_rtos_exit_critical();
+    if (!generation) return false;
+
+    /* This worker is distinct from the SDK TX and the AEC playback worker.
+     * The normal stop fences in-flight capture, TX and callback producers. */
+    if (calls_audio_stop(owner,generation)) {
+        liot_rtos_task_sleep_ms(1000U);
+    } else {
+        liot_rtos_enter_critical();
+        if (s_deferred_stop_owner==owner && s_deferred_stop_generation==generation) {
+            s_deferred_stop_owner=DEMO_TIRTC_OWNER_NONE;
+            s_deferred_stop_generation=0U;
+        }
+        liot_rtos_exit_critical();
+    }
+    return true;
+}
 static void dev_capture_worker(void *arg)
 {
     (void)arg;
     for(;;){
+        if (service_deferred_stop()) continue;
         demo_tirtc_owner_e owner=DEMO_TIRTC_OWNER_NONE;
 #if DEMO_AI_AUDIO_AEC_ENABLE
         liot_rtos_enter_critical();
@@ -1014,6 +1207,10 @@ int calls_audio_start(demo_tirtc_owner_e owner,uint32_t generation)
 #if TIRTC_DEV_OPUS_ENABLE
     if(owner==DEMO_TIRTC_OWNER_DEV_CHAT){
         result=calls_dev_opus_init(&s_dev_opus);
+#if TIRTC_F9_DEV_VIDEO_AUDIO
+        s_device_video_audio=tirtc_calls_device_video_session(generation);
+        if(!result && s_device_video_audio)result=calls_dev_opus_set_video_complexity(&s_dev_opus);
+#endif
         if(result){failure_log(FAIL_START,"opus_init",result,0,true);return result;}
         calls_dev_opus_reset(&s_dev_opus);
     }
@@ -1197,8 +1394,19 @@ int calls_audio_step(demo_tirtc_owner_e owner,uint32_t generation)
         liot_rtos_enter_critical();
         count=s_count;
         if(!count)s_wx_play_ready=false;
-        if(!s_wx_play_ready)
-            s_wx_play_ready=dev_playout_should_start(&s_wx_playout,(count+7U)/8U,count,RX_BYTES,now());
+        if(!s_wx_play_ready){
+            const uint32_t queued_ms=(count+7U)/8U, at=now();
+#if WX_VIDEO_G711_PAIR
+            /* Extend only the first timeout when the validated WX queue still
+             * holds one packet. Normal target and queue-pressure starts win. */
+            if(!s_played&&s_wx_video_generation==generation&&s_wx_playout.have_arrival&&
+               queued_ms<=s_wx_playout.last_duration_ms)
+                s_wx_play_ready=dev_playout_should_start_with_timeout(&s_wx_playout,queued_ms,
+                    count,RX_BYTES,at,WX_VIDEO_FIRST_AUDIO_WAIT_MS);
+            else
+#endif
+                s_wx_play_ready=dev_playout_should_start(&s_wx_playout,queued_ms,count,RX_BYTES,at);
+        }
         ready=s_wx_play_ready;
         liot_rtos_exit_critical();
         if(!ready){CONTROL_CAPTURE_ONCE();return 0;}
@@ -1342,6 +1550,9 @@ int calls_audio_stop(demo_tirtc_owner_e owner,uint32_t generation)
     int result;bool busy,tx_busy;
     liot_rtos_enter_critical();
     if(!audio_session_locked(owner,generation)){liot_rtos_exit_critical();return 0;}
+#if WX_VIDEO_G711_PAIR
+    s_wx_video_generation=0U;
+#endif
     s_running=false;busy=s_record_busy;tx_busy=s_tx_busy;liot_rtos_exit_critical();
 #if TIRTC_DEV_OPUS_ENABLE
     liot_rtos_enter_critical();busy=busy||s_dev_producers!=0U;liot_rtos_exit_critical();

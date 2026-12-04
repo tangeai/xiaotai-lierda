@@ -63,6 +63,10 @@ static int s_rearm_result;
 #define FENCE_REARM_GUARD_MS 3U
 static bool s_rearm_guard;
 static volatile uint32_t s_frame_ends, s_dma_frame_ends;
+/* Optional, persistent signal for the frame-tail IRQ. DMA completion
+ * retains its separate semaphore and is the sole raw-buffer fence. */
+static liot_sem_t s_frame_end_signal;
+static volatile bool s_frame_end_waiting;
 
 static bool fence_in_irq(void)
 {
@@ -79,15 +83,35 @@ static void wait_prior_frame_end(void)
 {
     if (!s_rearm_guard || !s_timing_valid)
         return;
-    /* The preceding DMA is idle. Give its frame-end IRQ time to finish
-     * before the next SDK capture resets CSPI and clears pending status. */
-    while (s_frame_ends == s_dma_frame_ends &&
-           liot_rtos_get_running_time() - s_dma_completed_at < FENCE_REARM_GUARD_MS)
-        liot_rtos_task_sleep_ms(1U);
+    /* Arm before inspecting the sequence. An IRQ in the test-to-wait gap
+     * either changes the sequence or leaves a token for this wait. The
+     * absolute deadline comes from DMA_END, never from a received token. */
+    s_frame_end_waiting = s_frame_end_signal != NULL;
+    while (s_frame_ends == s_dma_frame_ends) {
+        const uint32_t elapsed = liot_rtos_get_running_time() - s_dma_completed_at;
+        if (elapsed >= FENCE_REARM_GUARD_MS) break;
+        if (!s_frame_end_signal) {
+            liot_rtos_task_sleep_ms(1U);
+        } else if (liot_rtos_semaphore_wait(s_frame_end_signal,
+                                            FENCE_REARM_GUARD_MS - elapsed) != LIOT_OSI_SUCCESS &&
+                   s_frame_ends == s_dma_frame_ends &&
+                   liot_rtos_get_running_time() - s_dma_completed_at < FENCE_REARM_GUARD_MS) {
+            /* Preserve bounded progress if the wait unexpectedly fails
+             * before the deadline. A normal timeout exits above. */
+            liot_rtos_task_sleep_ms(1U);
+        }
+    }
+    s_frame_end_waiting = false;
 }
 
 void tirtc_camera_fence_enable_rearm_guard(void)
 {
+    liot_sem_t signal = NULL;
+    /* The connecting task calls this before starting the capture producer.
+     * The signal is never deleted, so a late IRQ cannot use a freed queue. */
+    if (!s_frame_end_signal &&
+        liot_rtos_semaphore_create(&signal,0U) == LIOT_OSI_SUCCESS)
+        s_frame_end_signal = signal;
     s_rearm_guard = true;
 }
 #endif
@@ -136,6 +160,7 @@ static int32_t proxy_init(camRecvCb callback)
     s_vendor_callback=callback;
 #if TIRTC_F9_AV_FOCUS
     s_rearm_guard = false;
+    s_frame_end_waiting = false;
     s_timing_valid = false;
     s_frame_ends = s_dma_frame_ends = 0U;
 #endif
@@ -180,10 +205,18 @@ static int32_t proxy_ctrl(uint32_t control, uint32_t argument)
      * DMA channel when the vendor continues after an initialization error. */
     if (!s_ready) return TIRTC_CAMERA_FENCE_UNAVAILABLE;
 #if TIRTC_F9_AV_FOCUS
-    if (control == FENCE_CSPI_FRAME_IRQ_CTRL && argument == 0U && fence_in_irq())
-        ++s_frame_ends;
+    const bool frame_end = control == FENCE_CSPI_FRAME_IRQ_CTRL &&
+                           argument == 0U && fence_in_irq();
+    if (frame_end) ++s_frame_ends;
 #endif
-    return s_vendor->ctrl(control,argument);
+    const int32_t result = s_vendor->ctrl(control,argument);
+#if TIRTC_F9_AV_FOCUS
+    /* The FromISR release only schedules the capture task after the full
+     * vendor IRQ returns, including its subsequent FIFO and status writes. */
+    if (frame_end && s_frame_end_waiting)
+        (void)liot_rtos_semaphore_release(s_frame_end_signal);
+#endif
+    return result;
 }
 
 const fence_cspi_interface_t *__wrap_liot_cspi_get_intf(uint32_t port)

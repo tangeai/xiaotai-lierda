@@ -14,6 +14,10 @@
 #include "../tirtc_log.h"
 #include "liot_os.h"
 
+#ifndef TIRTC_CALL_MEDIA_DIAGNOSTICS
+#define TIRTC_CALL_MEDIA_DIAGNOSTICS 0
+#endif
+
 /* Match the upstream V04 demo's useful 1..10 hardware range. Keep level 0
  * as an explicit mute in this port: ADC attenuation alone is not a mute,
  * so capture is also zeroed and AI suppresses its upload at mic level 0. */
@@ -278,6 +282,7 @@ static void audio_callback(Liot_AudEvent_e event, void *context)
 #if !DEMO_AI_AUDIO_AEC_ENABLE
 static void playback_diagnostic(const int16_t *pcm, uint32_t samples, bool final)
 {
+    if (!TIRTC_CALL_MEDIA_DIAGNOSTICS && !TIRTC_ENABLE_DEBUG_LOG) return;
     uint32_t peak = 0, nonzero = 0;
     /* The audited F6D_D tick wrapper returns milliseconds. */
     uint32_t now_ms = liot_rtos_get_running_time();
@@ -324,6 +329,7 @@ static void capture_report(uint32_t now_ms, bool final)
 static void capture_diagnostic(const int16_t *pcm, uint32_t samples, int result,
                                uint32_t started_ms, uint32_t ended_ms)
 {
+    if (!TIRTC_CALL_MEDIA_DIAGNOSTICS && !TIRTC_ENABLE_DEBUG_LOG) return;
     uint32_t peak = 0, elapsed = ended_ms - started_ms;
     ++s_capture_diagnostic.reads;
     s_capture_diagnostic.read_sum_ms += elapsed;
@@ -648,6 +654,16 @@ int demo_ai_audio_record_20ms(const demo_ai_audio_lease_t *lease,
     return audio_record_20ms(lease,pcm,NULL);
 }
 
+#if TIRTC_F9_DEV_VIDEO_AUDIO
+int demo_ai_audio_record_device_video_20ms(const demo_ai_audio_lease_t *lease,
+    int16_t pcm[DEMO_AI_AUDIO_FRAME_SAMPLES],uint32_t *capture_ms)
+{
+    if (!lease || lease->owner!=DEMO_AI_AUDIO_OWNER_DEVICE || !capture_ms)
+        return DEMO_AI_AUDIO_ERR_INVALID_LEASE;
+    *capture_ms=liot_rtos_get_running_time();
+    return audio_record_20ms(lease,pcm,capture_ms);
+}
+#endif
 int demo_ai_audio_record_wechat_20ms(const demo_ai_audio_lease_t *lease,
     int16_t pcm[DEMO_AI_AUDIO_FRAME_SAMPLES], uint32_t *capture_ms)
 {
@@ -743,6 +759,13 @@ static int queue_playback(const demo_ai_audio_lease_t *lease, const int16_t *pcm
                           uint32_t samples, bool warm, uint32_t *extra_ms)
 {
     int result;
+    uint32_t max_samples = DEMO_AI_AUDIO_FRAME_SAMPLES;
+#if TIRTC_BOARD_NT26F9D0 && DEMO_AI_AUDIO_AEC_ENABLE
+    /* DEV can receive up to 120 ms in one Opus packet. The AEC ring can
+     * accept the entire decoded packet atomically, then feed 40 ms DMA slots. */
+    if (!warm && lease && lease->owner == DEMO_AI_AUDIO_OWNER_DEVICE)
+        max_samples = DEMO_AI_AUDIO_DEVICE_PLAY_MAX_SAMPLES;
+#endif
 #if !DEMO_AI_AUDIO_AEC_ENABLE
     uint32_t queued_samples = samples;
     uint32_t extra = warm ? DEMO_AI_AUDIO_WARMUP_MS : 0;
@@ -752,12 +775,12 @@ static int queue_playback(const demo_ai_audio_lease_t *lease, const int16_t *pcm
     (void)warm;
 #endif
     if (extra_ms) *extra_ms = 0;
-    /* Speech remains bounded to 20 ms. Only the burst-start item includes
+    /* Only the burst-start item includes
      * explicit silence, so scheduling cannot split preheat from its speech. */
     /* Audited F6D_D Liot_I2sSend still truncates bytes to a multiple of four. Reject odd
      * PCM16 counts here instead of silently losing the final speech sample;
      * 8 kHz network samples expand to aligned 16 kHz PCM sample pairs. */
-    if (!pcm || !samples || (samples & 1U) || samples > DEMO_AI_AUDIO_FRAME_SAMPLES) return -1;
+    if (!pcm || !samples || (samples & 1U) || samples > max_samples) return -1;
     result = enter(lease, OP_PLAY, true);
     if (result) return result;
 #if DEMO_AI_AUDIO_AEC_ENABLE

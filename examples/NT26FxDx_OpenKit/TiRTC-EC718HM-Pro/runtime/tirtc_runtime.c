@@ -26,12 +26,6 @@
 #include "mbedtls/md.h"
 #include "tirtc/tgtrp.h"
 #include "tirtc/tiRTC_stat.h"
-#if defined(TIRTC_F9_CALL_UDP_RCVBUF_BYTES) && TIRTC_F9_CALL_UDP_RCVBUF_BYTES > 0
-#if !defined(TIRTC_BOARD_NT26F9D0) || !TIRTC_BOARD_NT26F9D0
-#error The media socket ABI override is audited for NT26F9D0 only
-#endif
-#include "liot_sockets.h"
-#endif
 
 #ifndef TIRTC_MAX_SEND_BUFFER_BYTES
 #define TIRTC_MAX_SEND_BUFFER_BYTES   (128U * 1024U)
@@ -256,73 +250,6 @@ typedef struct
 
 static runtime_connection_state_t s_connection;
 static runtime_connect_context_t s_connect_context;
-
-#if defined(TIRTC_F9_CALL_UDP_RCVBUF_BYTES) && TIRTC_F9_CALL_UDP_RCVBUF_BYTES > 0
-/* runtime.mk pins libTiRTC.a. This archive's only external call to
- * socket_udp_bind_addr is in ice_start_gather (ice_connection.o). Its ARM
- * ABI is r0=sockaddr, r1=reuse flag, return=lwIP descriptor or -1. It is
- * already on a task that performs blocking lwIP socket and bind operations.
- * This hook adjusts the byte quota only; the AP mailbox stays unchanged. */
-extern int __real_socket_udp_bind_addr(const struct sockaddr *addr, int reuse);
-
-static int runtime_call_udp_read_rcvbuf(int fd)
-{
-    int bytes = -1;
-    socklen_t length = sizeof(bytes);
-    if (lwip_getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &bytes, &length) != 0 ||
-        length != sizeof(bytes))
-    {
-        return -1;
-    }
-    return bytes;
-}
-
-int __wrap_socket_udp_bind_addr(const struct sockaddr *addr, int reuse)
-{
-    int fd = __real_socket_udp_bind_addr(addr, reuse);
-    demo_tirtc_owner_e owner;
-    uint32_t generation;
-    bool target;
-    if (fd < 0) return fd;
-
-    /* MAX_CONNECTIONS=1 and the adapter's exclusive pending/active lifetime
-     * make ICE bind attribution possible without guessing from a port number.
-     * Avoid touching unrelated SDK owners or untracked SDK connections. */
-    liot_rtos_enter_critical();
-    owner = s_connection.owner;
-    generation = s_connection.session_generation;
-    target = s_ready && !s_restart_required && generation != 0U &&
-             (owner == DEMO_TIRTC_OWNER_WECHAT ||
-              owner == DEMO_TIRTC_OWNER_DEV_CHAT) &&
-             ((s_connection.connect_request_pending &&
-               s_connection.pending_owner == owner &&
-               s_connection.pending_generation == generation) ||
-              (s_connection.expected_owner == owner &&
-               s_connection.expected_generation == generation) ||
-              (s_connection.active != NULL &&
-               s_connection.active_owner == owner &&
-               s_connection.active_generation == generation));
-    liot_rtos_exit_critical();
-    if (target)
-    {
-        const int want = TIRTC_F9_CALL_UDP_RCVBUF_BYTES;
-        const int before = runtime_call_udp_read_rcvbuf(fd);
-        const bool attempt = before > 0 && before < want;
-        int rc = 0;
-        int actual = before;
-        if (attempt)
-        {
-            rc = lwip_setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &want, sizeof(want));
-            actual = runtime_call_udp_read_rcvbuf(fd);
-        }
-        liot_trace("[CALL-UDP] owner=%u gen=%lu want=%d before=%d actual=%d set=%u rc=%d\r\n",
-                   (unsigned int)owner, (unsigned long)generation,
-                   want, before, actual, attempt ? 1U : 0U, rc);
-    }
-    /* A measurement or a refused tuning request never breaks a good bind. */
-    return fd;
-}
-#endif
 
 /* Context tokens are values, never pointers to reusable callback storage.
  * They survive runtime recovery and never wrap, so a late SDK event cannot
@@ -655,6 +582,105 @@ void demo_tirtc_get_transport_send_error_stats(demo_tirtc_transport_send_error_s
 }
 #endif
 
+
+/* Retry notices can arrive hundreds of times during one congested call.
+ * Aggregate only the three complete nonfatal formats of the pinned archive.
+ * Unknown fields, truncation and unrelated diagnostics retain their normal path. */
+enum { RETRY_AGAIN, RETRY_PARTIAL, RETRY_ICE_CACHE, RETRY_KINDS };
+typedef struct {
+    demo_tirtc_owner_e owner;
+    uint32_t generation;
+    uint32_t count[RETRY_KINDS], suppressed, start;
+} transport_retry_window_t;
+static transport_retry_window_t s_retry_window;
+
+/* Match a complete vendor record. # consumes unsigned decimal digits,
+ * @ consumes a hexadecimal pointer. The surrounding literals are exact. */
+static bool transport_retry_match(const char *line, const char *pattern)
+{
+    while (*pattern) {
+        if (*pattern == '#') {
+            if (*line < '0' || *line > '9') return false;
+            do { ++line; } while (*line >= '0' && *line <= '9');
+        } else if (*pattern == '@') {
+            if (line[0] != '0' || line[1] != 'x') return false;
+            line += 2;
+            const char *hex = line;
+            while ((*line >= '0' && *line <= '9') || (*line >= 'a' && *line <= 'f') ||
+                   (*line >= 'A' && *line <= 'F')) ++line;
+            if (line == hex) return false;
+        } else if (*line++ != *pattern) {
+            return false;
+        }
+        ++pattern;
+    }
+    return !*line || !strcmp(line,"\n") || !strcmp(line,"\r\n") || !strcmp(line,"\r");
+}
+
+static unsigned transport_retry_kind(const char *line)
+{
+    static const char send_prefix[] = "(../../sdk/source/sockutil.c:";
+    static const char tcp_prefix[] = "(../signal/signal_tcp_channel.c:512) ";
+    if (!strncmp(line,send_prefix,sizeof(send_prefix)-1U)) {
+        line += sizeof(send_prefix)-1U;
+        if (transport_retry_match(line,"540) [net]socket_send_data pconn=@  bytes=# send=0 retry=4 errno=11 send_by_udp=0  poll_errno=11"))
+            return RETRY_AGAIN;
+        if (transport_retry_match(line,"618) [net]send_data_with_retry ice=@ bytes=# send=# retry=1 errno=0 timeout_ms=10 pollerrno=0"))
+            return RETRY_PARTIAL;
+    } else if (!strncmp(line,tcp_prefix,sizeof(tcp_prefix)-1U) &&
+               transport_retry_match(line+sizeof(tcp_prefix)-1U,
+                   "signal_tcp_send_vec identity=iceturn channel=@ conn=@ need cache bytes=# veccnt=#  ptcp_conn->m_cache_buffer_len=lu has_snd=lu")) {
+        return RETRY_ICE_CACHE;
+    }
+    return RETRY_KINDS;
+}
+
+static void transport_retry_print(const transport_retry_window_t *window)
+{
+#if TIRTC_CALL_MEDIA_DIAGNOSTICS
+    if (!window->suppressed) return;
+    syslogPrintf("[TIRTC-TRP-AGG] again=%lu partial=%lu cache=%lu suppressed=%lu\r\n",
+                 (unsigned long)window->count[RETRY_AGAIN], (unsigned long)window->count[RETRY_PARTIAL],
+                 (unsigned long)window->count[RETRY_ICE_CACHE], (unsigned long)window->suppressed);
+#else
+    (void)window;
+#endif
+}
+
+/* The vendor log callback has no connection handle. Fence callbacks already
+ * in progress across release or SDK recovery using the owner at entry. */
+static bool transport_retry_suppress(const char *line, demo_tirtc_owner_e owner,
+                                     uint32_t generation)
+{
+    unsigned kind = transport_retry_kind(line);
+    if (kind == RETRY_KINDS) return false;
+    transport_retry_window_t previous = {0};
+    liot_rtos_enter_critical();
+    if ((owner != DEMO_TIRTC_OWNER_WECHAT && owner != DEMO_TIRTC_OWNER_DEV_CHAT) ||
+        !generation || s_connection.owner != owner ||
+        s_connection.session_generation != generation) {
+        liot_rtos_exit_critical();
+        return false;
+    }
+    uint32_t now = liot_rtos_get_running_time();
+    if (s_retry_window.owner != owner || s_retry_window.generation != generation ||
+        (uint32_t)(now-s_retry_window.start) >= 10000U) {
+        previous = s_retry_window;
+        memset(&s_retry_window,0,sizeof(s_retry_window));
+    }
+    s_retry_window.owner = owner;
+    s_retry_window.generation = generation;
+    if (!(s_retry_window.count[0] | s_retry_window.count[1] | s_retry_window.count[2]))
+        s_retry_window.start = now;
+    bool repeated = s_retry_window.count[kind] != 0U;
+    if (s_retry_window.count[kind] < UINT32_MAX) ++s_retry_window.count[kind];
+    if (repeated && s_retry_window.suppressed < UINT32_MAX) ++s_retry_window.suppressed;
+    liot_rtos_exit_critical();
+    transport_retry_print(&previous);
+    return repeated;
+}
+
+
 /* Level 15 enables the TiRTC transport/WebRTC logger at transport level 5.
  * Register its va_list callback explicitly so it never falls back to the
  * EC71x archive's raw vprintf path. */
@@ -667,6 +693,10 @@ static void tirtc_transport_log_callback(const char *format, va_list args)
     {
         return;
     }
+    liot_rtos_enter_critical();
+    demo_tirtc_owner_e log_owner = s_connection.owner;
+    uint32_t log_generation = s_connection.session_generation;
+    liot_rtos_exit_critical();
     written = vsnprintf(line, sizeof(line), format, args);
     if (written > 0)
     {
@@ -737,6 +767,9 @@ static void tirtc_transport_log_callback(const char *format, va_list args)
                              (errors == UINT32_MAX || total == UINT32_MAX ||
                               suppressed == UINT32_MAX) ? 1U : 0U);
             }
+            else if ((size_t)written < sizeof(line) &&
+                     transport_retry_suppress(line, log_owner, log_generation))
+                return;
             syslogPrintf("[TIRTC-TRP] %s%s",
                          line,
                          (strchr(line, '\n') != NULL ||
@@ -2762,6 +2795,7 @@ int demo_tirtc_session_release(demo_tirtc_owner_e owner,
                                uint32_t session_generation)
 {
     int ret = TIRTC_E_BUSY;
+    transport_retry_window_t last_retry_window = {0};
     bool retired = false;
 
     if (!runtime_owner_valid(owner) || session_generation == 0U)
@@ -2791,12 +2825,15 @@ int demo_tirtc_session_release(demo_tirtc_owner_e owner,
     {
         s_connection.owner = DEMO_TIRTC_OWNER_NONE;
         s_connection.session_generation = 0U;
+        last_retry_window = s_retry_window;
+        memset(&s_retry_window,0,sizeof(s_retry_window));
         s_ai_standby_owned = s_ai_standby_revoked = false;
         ret = 0;
     }
     liot_rtos_exit_critical();
     if (ret == 0)
     {
+        transport_retry_print(&last_retry_window);
         liot_trace("[TIRTC-ADAPTER] session released owner=%u generation=%u "
                    "retired=%u\r\n",
                    (unsigned int)owner, (unsigned int)session_generation,
@@ -3747,6 +3784,7 @@ static int runtime_graceful_stop_and_uninit(void)
 
 static void runtime_reset_after_uninit(void)
 {
+    transport_retry_window_t last_retry_window;
     demo_tirtc_owner_e retired_owner;
     uint32_t retired_generation;
     uint32_t next_session;
@@ -3769,6 +3807,8 @@ static void runtime_reset_after_uninit(void)
     {
         s_retired_session_generation[retired_owner] = retired_generation;
     }
+    last_retry_window = s_retry_window;
+    memset(&s_retry_window,0,sizeof(s_retry_window));
     memset(&s_connection, 0, sizeof(s_connection));
     s_ai_standby_owned = s_ai_standby_revoked = false;
     s_connection.next_session_generation = next_session;
@@ -3794,6 +3834,7 @@ static void runtime_reset_after_uninit(void)
     s_restart_error = 0;
     s_runtime_route_valid = false;
     liot_rtos_exit_critical();
+    transport_retry_print(&last_retry_window);
 }
 
 static void runtime_start_until_terminal(void)

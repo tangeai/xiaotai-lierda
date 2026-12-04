@@ -26,4 +26,8 @@ void tirtc_calls_get_snapshot(tirtc_calls_snapshot_t *out);
 void tirtc_calls_set_audio_config(uint8_t volume, uint8_t mic_gain,
                                  bool speaker_enabled, bool mic_enabled);
 bool tirtc_calls_has_session(void);
+#if TIRTC_F9_DEV_VIDEO_AUDIO
+bool tirtc_calls_device_video_session(uint32_t generation);
+bool tirtc_dev_call_alaw16_tx(uint32_t generation);
+#endif
 #endif

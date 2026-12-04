@@ -1,4 +1,4 @@
-# Managed audio-only TiRTC integration. Keep the verified F6D_D base package.
+# Integrate TiRTC with the base package selected by the board profile.
 TIRTC_RUNTIME_DIR := $(TIRTC_DIR)/runtime
 TIRTC_SDK_DIR := $(TIRTC_DIR)/sdk
 CFLAGS_INC += -I $(TOP)/$(TIRTC_RUNTIME_DIR) -I $(TOP)/$(TIRTC_SDK_DIR)/include

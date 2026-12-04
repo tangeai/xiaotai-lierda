@@ -26,9 +26,19 @@
 #define TIRTC_VIDEO_DUPLEX_FPS 12U
 
 /* WeChat uses square JPEG frames independently of the capture DMA shape. */
-#define TIRTC_F9_WX_SQUARE_SIZE 240
-#define TIRTC_F9_WX_TX_FPS 15
+#define TIRTC_F9_WX_NATIVE_CAPTURE_SIZE 240U
+#ifndef TIRTC_F9_WX_SQUARE_SIZE
+#define TIRTC_F9_WX_SQUARE_SIZE 192
+#endif
+#define TIRTC_F9_WX_TX_FPS 12
 #define TIRTC_F9_WX_RX_FPS 8
+/* The device-call sender controls its own cadence; older peers can send
+ * JPEGs of a different size or rate on the same video stream. */
+#define TIRTC_F9_DEVICE_TX_FPS 8
+#define TIRTC_F9_WX_RX_PERIOD_MS (1000U / TIRTC_F9_WX_RX_FPS)
+#define TIRTC_F9_WX_RX_EARLY_MS (TIRTC_F9_WX_RX_PERIOD_MS / 2U)
+#define TIRTC_F9_WX_RX_MIN_INTERVAL_MS (TIRTC_F9_WX_RX_PERIOD_MS * 2U / 3U)
+#define TIRTC_F9_WX_RX_OLD_MAX_MS ((3U * TIRTC_F9_WX_RX_PERIOD_MS + 1U) / 2U)
 #define TIRTC_VIDEO_STRINGIFY_VALUE(value) #value
 #define TIRTC_VIDEO_STRINGIFY(value) TIRTC_VIDEO_STRINGIFY_VALUE(value)
 #define TIRTC_F9_WX_SQUARE_SIZE_STR TIRTC_VIDEO_STRINGIFY(TIRTC_F9_WX_SQUARE_SIZE)
@@ -69,9 +79,11 @@
 #endif
 #if TIRTC_F9_WX_SQUARE_SIZE == 0 || TIRTC_F9_WX_SQUARE_SIZE > TIRTC_VIDEO_CAP_W || \
     TIRTC_F9_WX_SQUARE_SIZE > TIRTC_VIDEO_CAP_H || \
-    TIRTC_F9_WX_SQUARE_SIZE % 2 != 0 || \
-    (TIRTC_VIDEO_CAP_W - TIRTC_F9_WX_SQUARE_SIZE) % 4U != 0U
-#error "The WeChat crop must fit the capture and preserve YUYV chroma pairs"
+    TIRTC_F9_WX_SQUARE_SIZE > TIRTC_F9_WX_NATIVE_CAPTURE_SIZE || \
+    TIRTC_F9_WX_SQUARE_SIZE % 16U != 0U || \
+    (TIRTC_VIDEO_CAP_W - TIRTC_F9_WX_SQUARE_SIZE) % 4U != 0U || \
+    (TIRTC_F9_WX_NATIVE_CAPTURE_SIZE - TIRTC_F9_WX_SQUARE_SIZE) % 4U != 0U
+#error "The WeChat crop must fit each capture size and preserve YUYV pairs and JPEG MCUs"
 #endif
 
 /* raw holds a complete CAP_W*CAP_H*2 frame and must stay exclusively leased
@@ -98,15 +110,19 @@ static inline void tirtc_video_prepare_yuyv(uint8_t *raw)
 #endif
 }
 
-/* Retain the 320x240 DMA capture. An exclusively leased frame can be
- * packed in place before encoding. The hardware input expects packed
- * rows, so the 240x240 crop cannot use the original 320-pixel stride. */
-static inline void tirtc_video_prepare_wx_square_yuyv(uint8_t *raw)
+/* Pack the centre crop inside an exclusive DMA lease. The source is either
+ * the verified 240-square or the generic 320x240 capture. The hardware
+ * encoder takes packed YUYV, so keep each crop row's chroma pairs together. */
+static inline void tirtc_video_prepare_wx_square_yuyv(uint8_t *raw,
+                                                    unsigned capture_w,
+                                                    unsigned capture_h)
 {
-    const uint32_t source_stride = TIRTC_VIDEO_CAP_W * 2U;
+    if (capture_w == TIRTC_F9_WX_SQUARE_SIZE && capture_h == TIRTC_F9_WX_SQUARE_SIZE)
+        return;
+    const uint32_t source_stride = capture_w * 2U;
     const uint32_t output_stride = TIRTC_F9_WX_SQUARE_SIZE * 2U;
-    const uint32_t top = (TIRTC_VIDEO_CAP_H - TIRTC_F9_WX_SQUARE_SIZE) / 2U;
-    const uint32_t left_bytes = TIRTC_VIDEO_CAP_W - TIRTC_F9_WX_SQUARE_SIZE;
+    const uint32_t top = (capture_h - TIRTC_F9_WX_SQUARE_SIZE) / 2U;
+    const uint32_t left_bytes = capture_w - TIRTC_F9_WX_SQUARE_SIZE;
 
     for (uint32_t row = 0; row < TIRTC_F9_WX_SQUARE_SIZE; ++row)
         memmove(raw + row * output_stride,
@@ -156,6 +172,33 @@ static inline void tirtc_video_rate_advance_at(tirtc_video_rate_t *rate,
     }
     rate->remainder = fraction;
     rate->next += period;
+}
+
+/* Advance from the deadline for an early start. This absorbs source jitter
+ * without adding receive slots or raising the sustained refresh target. */
+static inline void tirtc_video_wx_rx_advance(tirtc_video_rate_t *rate, uint32_t now)
+{
+    const uint32_t admitted = tirtc_video_rate_due(rate, now) ? now : rate->next;
+    tirtc_video_rate_advance_at(rate, admitted, TIRTC_F9_WX_RX_FPS);
+}
+
+/* Bound the spacing between decodes while allowing an already arrived
+ * JPEG to use an otherwise idle codec ahead of its nominal 8 fps deadline. */
+static inline bool tirtc_video_wx_rx_due(const tirtc_video_rate_t *rate,
+                                        uint32_t now, uint32_t last_start)
+{
+    return now-last_start >= TIRTC_F9_WX_RX_MIN_INTERVAL_MS &&
+           tirtc_video_rate_due(rate, now + TIRTC_F9_WX_RX_EARLY_MS);
+}
+
+/* Keep the 12 fps phase through short RX or audio holds. Do not use a long
+ * stall as credit: successive admissions stay at least 3/4 period apart. */
+static inline void tirtc_video_wx_tx_advance(tirtc_video_rate_t *rate,
+                                            uint32_t now, unsigned fps)
+{
+    tirtc_video_rate_advance_at(rate, now, fps);
+    const uint32_t earliest = now + 750U / fps;
+    if ((int32_t)(earliest - rate->next) > 0) rate->next = earliest;
 }
 
 static inline void tirtc_video_rate_advance(tirtc_video_rate_t *rate, uint32_t now)

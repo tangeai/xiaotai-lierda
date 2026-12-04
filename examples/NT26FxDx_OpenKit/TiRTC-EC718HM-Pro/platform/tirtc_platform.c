@@ -53,6 +53,7 @@ bool tirtc_platform_utc_seconds(uint32_t *seconds)
 
 static const char *phase_message(demo_binding_state_e state, int error)
 {
+    if (error == BIND_ERR_CREDENTIAL_READ) return "设备身份读取失败，将重试";
     if (error == -131) return "当前云端 SDK 不支持此 SIM 卡槽";
     if (error == -130) return "4G 连接已变化，等待重新连接";
     if (error == -115) return "等待网络校时后验证设备身份";
@@ -142,6 +143,8 @@ void tirtc_platform_publish(void)
         ui.binding_state = start_error ? TIRTC_BINDING_ERROR : TIRTC_BINDING_DISABLED;
         ui.error = start_error; ui.busy = false;
         (void)snprintf(ui.message, sizeof(ui.message), "%s", start_error ? "平台任务启动失败" : "平台任务尚未启动");
+    } else if (state.state == DEMO_BIND_ERROR && state.error == BIND_ERR_CREDENTIAL_READ) {
+        ui.binding_state = TIRTC_BINDING_ERROR; ui.busy = false;
     } else if (!network.ready || !network.time_valid || network.generation != state.generation) {
         (void)snprintf(ui.message, sizeof(ui.message), "%s", !network.ready ? "等待 4G 数据连接" :
                        (!network.time_valid ? "等待网络校时" : "正在更新平台连接"));

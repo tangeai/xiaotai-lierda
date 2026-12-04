@@ -3,7 +3,7 @@
 #include "tirtc_capture_pipeline.h"
 #include "tirtc_camera_fence.h"
 #include "liot_os.h"
-#include "liot_log.h"
+#include "../tirtc_log.h"
 #include <stddef.h>
 #include <string.h>
 
@@ -171,7 +171,7 @@ static unsigned capture_step(void)
     }
     settle_locked();
     liot_rtos_exit_critical();
-    if (initial_capture) {
+    if (initial_capture && (TIRTC_ENABLE_DEBUG_LOG || result != LIOT_CAMERA_SUCCESS || !dma_idle)) {
         liot_trace("[VIDEO-CAM] first_capture gen=%lu limit_ms=%lu "
                    "elapsed_ms=%lu result=%d dma_idle=%u\r\n",
                    (unsigned long)generation, (unsigned long)timeout_ms,

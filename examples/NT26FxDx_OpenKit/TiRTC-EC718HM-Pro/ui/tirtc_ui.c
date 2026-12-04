@@ -40,11 +40,16 @@ static tirtc_ui_contacts_t pending_contacts;
 static tirtc_ui_call_t pending_call;
 static tirtc_ui_remote_t pending_remote;
 static tirtc_ui_room_t pending_room;
-static bool room_live;
+static bool room_live, room_dirty;
 static bool remote_live;
-static uint32_t remote_end_pending_until, remote_end_generation, home_phone_pressed_generation;
+typedef struct {
+    uint32_t started;
+    bool active;
+} action_pending_t;
+static action_pending_t remote_end_pending, ai_pending, phone_pending;
+static uint32_t remote_end_generation, home_phone_pressed_generation;
 static bool home_phone_pressed_remote;
-static bool contacts_live, contacts_available, call_live;
+static bool contacts_live, contacts_dirty, contacts_available, call_live;
 static bool ai_live;
 static bool audio_settings_live;
 static uint8_t settings_volume, settings_mic_gain;
@@ -64,6 +69,15 @@ static bool state_dirty, network_live, ready, needs_render;
  * in SDK admission callbacks. No LVGL object is exposed to other tasks. */
 static volatile uint32_t rendered_page_word;
 static bool page_waiting_flush, page_refresh_failed, page_retry_refresh;
+
+#define VOICE_REPAINT_DELAY_MS 120U
+#define VOICE_REPAINT_ATTEMPTS 2U
+/* Only the GUI worker (including its synchronous flush callback) owns this. */
+static struct {
+    uint32_t session, when;
+    unsigned remaining;
+    bool seen, wechat, mic_visible, pending, watching;
+} voice_repaint;
 static int pending_page = -1;
 static tirtc_ui_action_cb_t backend;
 static void *backend_context;
@@ -88,9 +102,11 @@ static lv_obj_t *date_label, *clock_face, *signal_bars[4], *signal_label, *toast
 static lv_obj_t *contact_panel, *contact_name, *contact_status, *contact_id, *voice_button, *video_button;
 static lv_obj_t *call_title, *call_peer, *call_status, *accept_button, *reject_button;
 static lv_obj_t *mute_button, *camera_button, *hangup_button, *preview_image, *preview_empty;
+static uint32_t call_end_pressed_session;
+static tirtc_ui_action_type_t call_end_pressed_action;
 static lv_obj_t *binding_code, *binding_status, *binding_network, *binding_retry;
 static lv_img_dsc_t preview_descriptor;
-static uint32_t toast_until, ai_pending_until, phone_pending_until, last_interaction, call_tick;
+static uint32_t toast_until, last_interaction, call_tick;
 static bool asleep, wake_requested;
 static bool contacts_changed;
 static bool return_to_room_after_call;
@@ -106,6 +122,14 @@ static const char *const expression_names[] = {
  "害羞", "惊讶", "震惊", "思考", "眨眼", "酷", "放松", "美味",
  "亲亲", "自信", "困倦", "搞怪", "困惑", "聆听", "悠闲"
 };
+
+/* GUI-owned request debounce. Disarm expired requests even when the home
+ * page is hidden, so a later 32-bit tick wrap cannot revive one. */
+static void expire_action(action_pending_t *request, uint32_t now)
+{
+    if (request->active && now - request->started >= 1500U)
+        request->active = false;
+}
 
 void ui_copy(char *dst, size_t capacity, const char *src)
 {
@@ -225,7 +249,7 @@ int tirtc_ui_publish_contacts(const tirtc_ui_contacts_t *s)
         pending_contacts.contacts[i].id[95]=0;
         pending_contacts.contacts[i].name[63]=0;
     }
-    contacts_live=true; tirtc_ui_platform_unlock(); return 0;
+    contacts_dirty=contacts_live=true; tirtc_ui_platform_unlock(); return 0;
 }
 int tirtc_ui_publish_call(const tirtc_ui_call_t *s)
 {
@@ -252,11 +276,12 @@ int tirtc_ui_publish_room(const tirtc_ui_room_t *s)
         pending_room.members[i].id[63] = 0;
         pending_room.members[i].name[63] = 0;
     }
-    room_live = true; tirtc_ui_platform_unlock(); return 0;
+    room_dirty = room_live = true; tirtc_ui_platform_unlock(); return 0;
 }
 static bool apply_room(void)
 {
-    if (!room_live) return false;
+    if (!room_dirty) return false;
+    room_dirty = false;
     bool changed = memcmp(&ui_state.room, &pending_room, sizeof(pending_room)) != 0;
     ui_state.room = pending_room;
     return changed;
@@ -280,12 +305,13 @@ static bool apply_remote(void)
     changed = memcmp(&ui_state.remote, &pending_remote, sizeof(pending_remote)) != 0;
     ui_state.remote = pending_remote;
     if (remote_session_active()) wake_requested = asleep;
-    else remote_end_pending_until = 0;
+    else remote_end_pending.active = false;
     return changed;
 }
 static bool apply_contacts(void)
 {
-    if (!contacts_live) return false;
+    if (!contacts_dirty) return false;
+    contacts_dirty = false;
     bool different=ui_state.contact_count!=pending_contacts.count ||
         contacts_available!=(pending_contacts.known && !pending_contacts.loading && !pending_contacts.stale) ||
         ui_state.contacts_loading!=pending_contacts.loading ||
@@ -543,6 +569,13 @@ void tirtc_ui_video_flush_done(bool success, bool last)
     }
     if (!success) video_refresh_failed = true;
     if (!last) return;
+    if (voice_repaint.watching) {
+        voice_repaint.watching = false;
+        if (video_refresh_failed && voice_repaint.remaining) {
+            voice_repaint.when = lv_tick_get() + VOICE_REPAINT_DELAY_MS;
+            voice_repaint.pending = true;
+        }
+    }
     if (drawn_frame_seq && drawn_frame_seq != lcd_frame_seq) {
 #if TIRTC_CALL_MEDIA_DIAGNOSTICS
         tirtc_video_note_ui(drawn_frame_generation,video_refresh_failed?
@@ -723,23 +756,23 @@ static void qr_cb(lv_event_t *event)
             home_phone_pressed_generation != ui_state.remote.generation ||
             ui_state.remote.state == TIRTC_REMOTE_CLOSING ||
             (remote_end_generation == ui_state.remote.generation &&
-             (int32_t)(lv_tick_get() - remote_end_pending_until) < 0)) return;
+             remote_end_pending.active)) return;
         snprintf(generation, sizeof(generation), "%lu", (unsigned long)ui_state.remote.generation);
         if (ui_action(TIRTC_ACTION_REMOTE_END, 0, 0, NULL, generation) == 0) {
             remote_end_generation = ui_state.remote.generation;
-            remote_end_pending_until = lv_tick_get() + 1500U;
+            remote_end_pending = (action_pending_t){lv_tick_get(), true};
         }
         return;
     }
     /* A remote end arriving during a held press must not turn that release
      * into an unrelated outgoing phone call. */
     if (home_phone_pressed_remote) return;
-    if ((int32_t)(lv_tick_get() - phone_pending_until) < 0) return;
+    if (phone_pending.active) return;
     for (unsigned i = 0; i < ui_state.contact_count; i++) {
         const tirtc_ui_contact_t *contact = &ui_state.contacts[i];
         if (!contact->wechat) continue;
         if (ui_action(TIRTC_ACTION_CALL_AUDIO, (uint8_t)i, 1, contact->id, contact->name) == 0) {
-            phone_pending_until = lv_tick_get() + 1500;
+            phone_pending = (action_pending_t){lv_tick_get(), true};
             ui_notice("正在发起呼叫");
         }
         return;
@@ -757,8 +790,8 @@ static void ai_cb(lv_event_t *e)
 {
     (void)e; ui_note_interaction();
     if (remote_session_active()) return;
-    if (ui_state.ai_active || (int32_t)(lv_tick_get() - ai_pending_until) < 0) return;
-    if (ui_action(TIRTC_ACTION_AI_START, 0, 0, NULL, NULL) == 0) ai_pending_until = lv_tick_get() + 1500;
+    if (ui_state.ai_active || ai_pending.active) return;
+    if (ui_action(TIRTC_ACTION_AI_START, 0, 0, NULL, NULL) == 0) ai_pending = (action_pending_t){lv_tick_get(), true};
 }
 static void home_clock_cb(lv_event_t *e)
 { (void)e; ui_navigate(ui_page == TIRTC_PAGE_CLOCK ? TIRTC_PAGE_HOME : TIRTC_PAGE_CLOCK); }
@@ -914,6 +947,36 @@ static void render_expressions(void)
         }
     }
 }
+static void call_end_cb(lv_event_t *event)
+{
+    if (lv_event_get_target(event) != lv_event_get_current_target(event)) return;
+    switch (lv_event_get_code(event)) {
+    case LV_EVENT_PRESSED:
+        call_end_pressed_session = 0;
+        if (ui_state.call_state == TIRTC_CALL_OUTGOING || ui_state.call_state == TIRTC_CALL_CONNECTING ||
+            ui_state.call_state == TIRTC_CALL_CONNECTED) {
+            call_end_pressed_session = ui_state.call_session_id;
+            call_end_pressed_action = ui_state.call_state == TIRTC_CALL_CONNECTED ?
+                TIRTC_ACTION_HANGUP : TIRTC_ACTION_CANCEL_CALL;
+        }
+        break;
+    case LV_EVENT_PRESS_LOST:
+    case LV_EVENT_DELETE:
+        call_end_pressed_session = 0;
+        break;
+    case LV_EVENT_CLICKED: {
+        uint32_t session = call_end_pressed_session;
+        call_end_pressed_session = 0;
+        if (!session || session != ui_state.call_session_id) break;
+        /* The button may have changed to Hangup while the old Cancel press was held. */
+        ui_note_interaction();
+        (void)ui_action(call_end_pressed_action, 0, (int32_t)session, NULL, NULL);
+        break;
+    }
+    default:
+        break;
+    }
+}
 static void call_action_cb(lv_event_t *e)
 {
     ui_note_interaction(); tirtc_ui_action_type_t type = (tirtc_ui_action_type_t)(uintptr_t)lv_event_get_user_data(e);
@@ -952,6 +1015,16 @@ bool tirtc_ui_connected_video_visible(void)
     return ready && !asleep && preview_image && ui_page == TIRTC_PAGE_CALL &&
            ui_state.call_type == TIRTC_CALL_VIDEO &&
            ui_state.call_state == TIRTC_CALL_CONNECTED;
+}
+#endif
+
+#if TIRTC_VIDEO_ACTIVE_GUI_PRIORITY_ENABLE && TIRTC_F9_AV_FOCUS
+bool tirtc_ui_native_voice_visible(void)
+{
+    return ready && !asleep && call_status && ui_page == TIRTC_PAGE_CALL &&
+           ui_state.call_type == TIRTC_CALL_AUDIO && !ui_state.call_wechat &&
+           ui_state.call_state >= TIRTC_CALL_OUTGOING &&
+           ui_state.call_state <= TIRTC_CALL_CONNECTED;
 }
 #endif
 
@@ -1006,7 +1079,13 @@ static void apply_frame(void)
     preview_descriptor.data = (const uint8_t *)frame;
     preview_descriptor.data_size = (uint32_t)frame_w * frame_h * 2;
 #if TIRTC_VIDEO_COMPACT_LAYOUT_ENABLE
-    const bool square = wx_square_call_video();
+    bool square = wx_square_call_video();
+#if TIRTC_BOARD_NT26F9D0 && TIRTC_F9_WX_SQUARE_VIDEO && TIRTC_F9_WX_SQUARE_SIZE == 192
+    /* The device-call canvas is 256x240. Its centred 192x192 image
+     * occupies the same (32,24) LCD window as the native square transfer. */
+    if (!ui_state.call_wechat && frame_w == 192U && frame_h == 192U)
+        square = true;
+#endif
     const unsigned view_w = square ? TIRTC_WX_VIDEO_VIEW_SIZE : 256U;
     const unsigned view_h = square ? TIRTC_WX_VIDEO_VIEW_SIZE : 240U;
     unsigned zoom = ((view_w + 1U) * 256 + frame_w - 1U) / frame_w;
@@ -1078,8 +1157,8 @@ static void compact_call_layout(void)
     lv_obj_set_pos(call_status, 16, video ? 106 : 116);
     if (video) {
         const bool square = active && wx_square_call_video();
-        /* Leave room for the LVGL/LCD fallback to round the video area to x=255. */
-        const int controls_x = square ? 256 : 264;
+        /* Keep the controls outside the LCD-rounded video area. */
+        const int controls_x = square ? TIRTC_WX_VIDEO_CONTROL_X : 264;
         const int controls_w = square ? 60 : 48;
         const int controls_h = square ? 56 : 64;
         lv_obj_set_pos(mute_button, controls_x, square ? 22 : 8);
@@ -1144,16 +1223,17 @@ static void render_call(void)
 #if TIRTC_VIDEO_COMPACT_LAYOUT_ENABLE
     mute_button = ui_button(ui_screen, video ? "关麦" : "关闭麦克风", video ? 264 : 8, video ? 8 : 180, video ? 48 : 148, video ? 64 : 56, call_action_cb, TIRTC_ACTION_SET_MIC_ENABLED);
     camera_button = ui_button(ui_screen, video ? "关像" : "关摄像头", video ? 264 : 116, video ? 88 : 184, video ? 48 : 88, video ? 64 : 42, call_action_cb, TIRTC_ACTION_SET_VIDEO_ENABLED);
-    hangup_button = ui_button(ui_screen, "挂断", 164, 180, 148, 56, call_action_cb, TIRTC_ACTION_HANGUP);
+    hangup_button = ui_button(ui_screen, "挂断", 164, 180, 148, 56, NULL, 0);
 #else
     mute_button = ui_button(ui_screen, "关闭麦克风", 8, 180, video ? 88 : 148, 56, call_action_cb, TIRTC_ACTION_SET_MIC_ENABLED);
     camera_button = ui_button(ui_screen, "关摄像头", 116, 184, 88, 42, call_action_cb, TIRTC_ACTION_SET_VIDEO_ENABLED);
-    hangup_button = ui_button(ui_screen, "挂断", video ? 220 : 164, video ? 184 : 180, video ? 88 : 148, video ? 42 : 56, call_action_cb, TIRTC_ACTION_HANGUP);
+    hangup_button = ui_button(ui_screen, "挂断", video ? 220 : 164, video ? 184 : 180, video ? 88 : 148, video ? 42 : 56, NULL, 0);
     if (video) { lv_obj_set_pos(mute_button, 12, 184); lv_obj_set_size(mute_button, 88, 42); }
 #endif
     lv_obj_set_style_bg_color(accept_button, lv_color_hex(UI_ACCEPT), 0);
     lv_obj_set_style_bg_color(reject_button, lv_color_hex(UI_DANGER), 0);
     lv_obj_set_style_bg_color(hangup_button, lv_color_hex(UI_DANGER), 0);
+    lv_obj_add_event_cb(hangup_button, call_end_cb, LV_EVENT_ALL, NULL);
 #if TIRTC_VIDEO_COMPACT_LAYOUT_ENABLE
     compact_call_layout();
 #endif
@@ -1245,12 +1325,12 @@ static const char *home_wake_text(void)
     if (!ui_state.volume) return "扬声器静音（音量0）\n请调高音量";
     return "点击表情开始对话\n连接后直接说话";
 }
-static void refresh_home(uint32_t now)
+static void refresh_home(void)
 {
     bool remote = remote_session_active();
     bool end_pending = remote && remote_end_generation == ui_state.remote.generation &&
-                       (int32_t)(now - remote_end_pending_until) < 0;
-    bool pending = !ui_state.ai_active && (int32_t)(now - ai_pending_until) < 0;
+                       remote_end_pending.active;
+    bool pending = !ui_state.ai_active && ai_pending.active;
     bool idle = !remote && !ui_state.ai_active && ui_state.ai_state == TIRTC_AI_IDLE && !pending;
     text_if_changed(state_label, home_state_text(pending));
     visible(wake_hint, remote || idle); visible(caption_panel, !remote && !idle);
@@ -1302,7 +1382,7 @@ static void refresh_dynamic(uint32_t now, bool changed)
         if (signal_label) lv_obj_set_style_text_color(signal_label,
             lv_color_hex(signal_ready ? UI_ACCENT : UI_MUTED), 0);
     }
-    if (ui_page == TIRTC_PAGE_HOME || ui_page == TIRTC_PAGE_CLOCK) refresh_home(now);
+    if (ui_page == TIRTC_PAGE_HOME || ui_page == TIRTC_PAGE_CLOCK) refresh_home();
     if (ui_page == TIRTC_PAGE_CONTACTS && contacts_changed && !ui_pointer_busy()) fill_contacts();
     if (ui_page == TIRTC_PAGE_CONTACT_DETAIL) {
         int i = selected_contact(); const tirtc_ui_contact_t *c = i >= 0 ? &ui_state.contacts[i] : NULL;
@@ -1320,13 +1400,23 @@ static void refresh_dynamic(uint32_t now, bool changed)
 #if TIRTC_VIDEO_COMPACT_LAYOUT_ENABLE
         compact_call_layout();
 #endif
-        char status[160];
-        if (ui_state.call_message[0]) ui_copy(status, sizeof(status), ui_state.call_message);
-        else if (active) snprintf(status, sizeof(status), "通话中  %02lu:%02lu", (unsigned long)ui_state.call_seconds / 60, (unsigned long)ui_state.call_seconds % 60);
-        else ui_copy(status, sizeof(status), incoming ? "来电" : live ? "正在建立通话" : "当前没有通话");
-        text_if_changed(call_peer, ui_state.peer_name[0] ? ui_state.peer_name : "未知联系人"); text_if_changed(call_status, status);
+        if (call_status && !lv_obj_has_flag(call_status, LV_OBJ_FLAG_HIDDEN)) {
+            char status[160];
+            if (active && (!ui_state.call_message[0] || !strcmp(ui_state.call_message, "通话中"))) {
+                snprintf(status, sizeof(status), "通话中  %02lu:%02lu",
+                         (unsigned long)ui_state.call_seconds / 60,
+                         (unsigned long)ui_state.call_seconds % 60);
+            } else if (ui_state.call_message[0]) ui_copy(status, sizeof(status), ui_state.call_message);
+            else ui_copy(status, sizeof(status), incoming ? "来电" : live ? "正在建立通话" : "当前没有通话");
+            text_if_changed(call_status, status);
+        }
+        text_if_changed(call_peer, ui_state.peer_name[0] ? ui_state.peer_name : "未知联系人");
         visible(accept_button, incoming); visible(reject_button, incoming);
-        visible(mute_button, active); visible(camera_button, active && video); visible(hangup_button, !incoming);
+        /* LVGL can re-hit-test a held point. Do not reveal a voice control
+         * beneath a finger that was already down before it was available. */
+        const bool show_mute = active && (video || !lv_obj_has_flag(mute_button, LV_OBJ_FLAG_HIDDEN) ||
+                                         !ui_pointer_busy());
+        visible(mute_button, show_mute); visible(camera_button, active && video); visible(hangup_button, !incoming);
         ui_enabled(hangup_button, live);
         text_if_changed(lv_obj_get_child(mute_button, 0), ui_state.mic_enabled ? (video ? "关麦" : "关闭麦克风") : (video ? "开麦" : "开启麦克风"));
 #if TIRTC_VIDEO_COMPACT_LAYOUT_ENABLE
@@ -1360,6 +1450,39 @@ static void refresh_dynamic(uint32_t now, bool changed)
     }
     ui_pages_process(changed, now); contacts_changed = false;
 }
+/* Repair pixels only. The initial extra paint also covers a write that the
+ * panel silently missed; a detected failure may consume one more attempt. */
+static void repaint_voice_controls(uint32_t now, bool current)
+{
+    if (!current || ui_page != TIRTC_PAGE_CALL || page_waiting_flush ||
+        ui_state.call_state != TIRTC_CALL_CONNECTED || ui_state.call_type != TIRTC_CALL_AUDIO ||
+        !call_status || !mute_button || !hangup_button) {
+        voice_repaint.pending = voice_repaint.watching = false;
+        return;
+    }
+    const bool mic_visible = !lv_obj_has_flag(mute_button, LV_OBJ_FLAG_HIDDEN);
+    if (!voice_repaint.seen || voice_repaint.session != ui_state.call_session_id ||
+        voice_repaint.wechat != ui_state.call_wechat ||
+        (mic_visible && !voice_repaint.mic_visible)) {
+        voice_repaint.seen = true;
+        voice_repaint.session = ui_state.call_session_id;
+        voice_repaint.wechat = ui_state.call_wechat;
+        voice_repaint.remaining = VOICE_REPAINT_ATTEMPTS;
+        voice_repaint.when = now + VOICE_REPAINT_DELAY_MS;
+        voice_repaint.pending = true;
+        voice_repaint.watching = false;
+    }
+    voice_repaint.mic_visible = mic_visible;
+    if (!voice_repaint.pending || (int32_t)(now - voice_repaint.when) < 0)
+        return;
+    voice_repaint.pending = false;
+    --voice_repaint.remaining;
+    voice_repaint.watching = true;
+    lv_obj_invalidate(call_status);
+    lv_obj_invalidate(hangup_button);
+    if (mic_visible) lv_obj_invalidate(mute_button);
+}
+
 static void wake_cb(lv_event_t *e) { (void)e; wake_requested = true; }
 static void update_sleep(void)
 {
@@ -1441,6 +1564,9 @@ void tirtc_ui_process(void)
     bool call_cleanup_pending = false;
     bool call_changed = false, call_type_changed = false, cancel_ptt = false; int page = -1, volume_delta = 0;
     char notice[128] = ""; uint32_t now = lv_tick_get();
+    expire_action(&ai_pending, now);
+    expire_action(&phone_pending, now);
+    expire_action(&remote_end_pending, now);
     tirtc_ui_platform_lock();
     /* Safety releases must not wait for a held finger to release. Widget and
      * ordinary state replacement remain deferred until the pointer is idle. */
@@ -1465,6 +1591,9 @@ void tirtc_ui_process(void)
         bool clock_reset = call_changed || new_session || pending_state.call_seconds > seconds;
         tirtc_ui_remote_t remote_snapshot = ui_state.remote;
         ui_state = pending_state;
+        /* Dedicated feeds remain authoritative after a whole-state update. */
+        room_dirty = room_live;
+        contacts_dirty = contacts_live;
         if (call_live) ui_state.call_wechat = call_wechat;
         if (remote_live) ui_state.remote = remote_snapshot;
         state_dirty = false; changed = true;
@@ -1475,9 +1604,17 @@ void tirtc_ui_process(void)
             frame_w = frame_h = 0; frame_dirty = false; frame_changed = true;
         }
     }
-    if (!busy) {
-        if (apply_contacts()) changed=true;
-        if (call_live) {
+    if (!busy && apply_contacts()) changed = true;
+    if (call_live) {
+        /* Update an existing voice call in place; leave video control
+         * relocation and page changes until the pointer is released. */
+        const bool held_voice_connect = busy && ui_page == TIRTC_PAGE_CALL &&
+            (ui_state.call_state == TIRTC_CALL_OUTGOING || ui_state.call_state == TIRTC_CALL_CONNECTING) &&
+            pending_call.state == TIRTC_CALL_CONNECTED &&
+            ui_state.call_type == TIRTC_CALL_AUDIO && pending_call.type == TIRTC_CALL_AUDIO &&
+            ui_state.call_session_id == pending_call.session_id &&
+            ui_state.call_wechat == pending_call.wechat;
+        if (!busy || held_voice_connect) {
             call_cleanup_pending = pending_call.state == TIRTC_CALL_ERROR &&
                 pending_call.error == TIRTC_CALL_CLEANUP_PENDING;
             bool state_diff=ui_state.call_state!=pending_call.state;
@@ -1503,6 +1640,8 @@ void tirtc_ui_process(void)
                 }
             if (pending_call.state==TIRTC_CALL_INCOMING) wake_requested=asleep;
         }
+    }
+    if (!busy) {
         if (apply_ai()) changed = true;
         if (apply_audio_settings()) changed = true;
         volume_delta = pending_volume_delta; pending_volume_delta = 0;
@@ -1561,6 +1700,11 @@ void tirtc_ui_process(void)
         frame_dirty = false; frame_changed = true;
     }
     if (notice_dirty) { ui_copy(notice, sizeof(notice), pending_notice); notice_dirty = false; }
+    /* A terminal publication or another call can be waiting behind a touch.
+     * Cancel an old repaint without consuming the deferred UI transition. */
+    const bool voice_repaint_current = call_live && pending_call.state == TIRTC_CALL_CONNECTED &&
+        pending_call.type == TIRTC_CALL_AUDIO && pending_call.session_id == ui_state.call_session_id &&
+        pending_call.wechat == ui_state.call_wechat;
     tirtc_ui_platform_unlock();
     if (volume_delta) {
         int volume = (int)ui_state.volume + volume_delta;
@@ -1591,7 +1735,7 @@ void tirtc_ui_process(void)
     }
     if (!busy) page = setup_target(page);
     if (page >= 0 && page != (int)ui_page && !busy && ai_live &&
-        (ui_state.ai_active || (int32_t)(now - ai_pending_until) < 0) &&
+        (ui_state.ai_active || ai_pending.active) &&
         page != TIRTC_PAGE_HOME && page != TIRTC_PAGE_CLOCK &&
         page != TIRTC_PAGE_MENU && page != TIRTC_PAGE_DIAGNOSTICS) {
         if (ui_action(TIRTC_ACTION_AI_STOP, 0, 0, NULL, NULL) < 0) {
@@ -1617,6 +1761,7 @@ void tirtc_ui_process(void)
     } else call_tick = now;
     if (frame_changed) apply_frame();
     refresh_dynamic(now, changed);
+    repaint_voice_controls(now, voice_repaint_current);
     if (notice[0]) ui_notice(notice);
     if (toast && (int32_t)(now - toast_until) >= 0) visible(toast, false);
     update_sleep();

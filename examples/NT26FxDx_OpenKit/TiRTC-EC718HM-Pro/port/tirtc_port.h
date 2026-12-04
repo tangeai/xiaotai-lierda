@@ -16,9 +16,12 @@ extern "C" {
 #define TIRTC_SCREEN_WIDTH TIRTC_PHYSICAL_HEIGHT
 #define TIRTC_SCREEN_HEIGHT TIRTC_PHYSICAL_WIDTH
 
-#define TIRTC_WX_VIDEO_VIEW_X 0
-#define TIRTC_WX_VIDEO_VIEW_Y 0
 #define TIRTC_WX_VIDEO_VIEW_SIZE TIRTC_F9_WX_SQUARE_SIZE
+#define TIRTC_WX_VIDEO_CONTROL_X 256
+/* Centre the native-pixel picture in the left pane. Keep its X origin on
+ * the LCD's 32-pixel fallback grid so ordinary refresh stays clear of controls. */
+#define TIRTC_WX_VIDEO_VIEW_X (((TIRTC_WX_VIDEO_CONTROL_X - TIRTC_WX_VIDEO_VIEW_SIZE) / 64) * 32)
+#define TIRTC_WX_VIDEO_VIEW_Y ((TIRTC_SCREEN_HEIGHT - TIRTC_WX_VIDEO_VIEW_SIZE) / 2)
 #if TIRTC_WX_VIDEO_VIEW_X + TIRTC_WX_VIDEO_VIEW_SIZE > TIRTC_SCREEN_WIDTH || \
     TIRTC_WX_VIDEO_VIEW_Y + TIRTC_WX_VIDEO_VIEW_SIZE > TIRTC_SCREEN_HEIGHT
 #error "The WeChat viewport must fit the landscape panel"

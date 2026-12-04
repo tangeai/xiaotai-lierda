@@ -27,6 +27,13 @@ endif
 ifneq ($(word 1,$(shell sha256sum "$(BASEPKG_MDM_DIR)/lib/libliot_datacall.a")),99ce47c23d9a446766948f0a0c5e041d87936af048f68325a95f857dd9cd42b7)
 $(error F9D_D 1.7.0 libliot_datacall.a changed; re-audit bearer state error semantics before building)
 endif
+# The ST7789 adapter relies on the F9 command and pixel transfer return values.
+ifneq ($(word 1,$(shell sha256sum "$(BASEPKG_MDM_DIR)/lib/libliot_lcd.a")),5611f92e680dcd89c377dba3035e430a16f86c8924368bdcaed8401ed3f97b38)
+$(error F9D_D 1.7.0 LCD transfer ABI changed or missing; verify ST7789 return values)
+endif
+ifneq ($(word 1,$(shell sha256sum "$(TOP)/components/driver/lcd/inc/liot_lcdDev.h")),8afdb33fbce30e5ebeafedcaf3e8f48e4bcbec7b70195e1eadd5eccb893994dc)
+$(error F9D_D 1.7.0 LCD driver wrapper changed or missing; verify ST7789 return values)
+endif
 ifneq ($(word 1,$(shell sha256sum "$(BASEPKG_MDM_DIR)/lib/libliot_camera.a")),3bf927ccb75ef6d10068cd19d47f9bcedbb6220a6ca66f4fef3bff24e3b7a8ea)
 $(error F9D_D 1.7.0 libliot_camera.a ABI changed or missing; re-audit before building)
 endif
