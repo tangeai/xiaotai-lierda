@@ -1,7 +1,6 @@
 """Extract all unchanged UI resources for the external-Flash factory package.
 
-The original source arrays remain as host-test fixtures behind the production
-external-resource switch; this never quantizes a glyph or changes a pixel.
+Read the existing font and background arrays without altering glyphs or pixels.
 """
 from pathlib import Path
 from asset_catalog import RESOURCE_SPECS

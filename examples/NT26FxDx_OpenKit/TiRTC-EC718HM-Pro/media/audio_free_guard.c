@@ -34,14 +34,12 @@ typedef struct {
     uint32_t alloc_count, return_count;
 } pro_pcb_pool_t;
 extern pro_pcb_pool_t pro_audio_pcb_pool;
-#if !defined(PRO_AUDIO_FREE_GUARD_HOST_TEST)
 typedef char pcb_abi_pointer[(sizeof(void *) == 4) ? 1 : -1];
 typedef char pcb_abi_size[(sizeof(pro_pcb_slot_t) == 32) ? 1 : -1];
 typedef char pcb_abi_next[(offsetof(pro_pcb_t, next) == 8) ? 1 : -1];
 typedef char pcb_abi_head[(offsetof(pro_pcb_pool_t, free_head) == 4) ? 1 : -1];
 typedef char pcb_abi_first[(offsetof(pro_pcb_pool_t, slots[0].pdu) == 20) ? 1 : -1];
 typedef char pcb_abi_alloc[(offsetof(pro_pcb_pool_t, alloc_count) == 520) ? 1 : -1];
-#endif
 
 static volatile uint32_t s_skipped;
 static volatile uintptr_t s_last_pdu;

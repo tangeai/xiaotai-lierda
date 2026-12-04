@@ -381,9 +381,10 @@ const char *tirtc_video_profile_json(void)
       "\"video_res_mode\":\"fill_screen\",\"calling_timeout_sec\":45}}}";
 }
 static int start_session(demo_tirtc_owner_e owner,uint32_t generation,bool wechat,
-                         bool incoming,bool enabled,bool test_fixture,unsigned test_flags)
+                         bool incoming,bool enabled,bool reserved_mode,unsigned reserved_options)
 {
-    (void)test_fixture; (void)test_flags;
+    /* Keep the argument layout of the distributed firmware reproducible. */
+    (void)reserved_mode; (void)reserved_options;
     int result=0;
     if (!generation) return -2;
     liot_rtos_enter_critical();
@@ -833,16 +834,9 @@ static bool decode_current(uint32_t generation)
     return requested(generation);
 }
 
-static inline uint32_t decode_stamp(tirtc_video_local_decode_stats_t *timing)
-{
-    (void)timing;
-    return 0;
-}
-
 static int publish_decoded_frame(uint32_t generation,uint16_t width,uint16_t height,
-                                 bool publish,tirtc_video_local_decode_stats_t *timing)
+                                 bool publish)
 {
-    uint32_t began=decode_stamp(timing);
 #if TIRTC_CALL_MEDIA_DIAGNOSTICS
     if (generation) ++s_media_diag.decoded;
 #endif
@@ -861,11 +855,6 @@ static int publish_decoded_frame(uint32_t generation,uint16_t width,uint16_t hei
         result=tirtc_ui_publish_frame(s_output,width,height);
 #endif
         if (!result) tirtc_rx_lcd_record(generation,TIRTC_RX_LCD_PUB);
-    }
-    if (timing) {
-        timing->width=width;
-        timing->height=height;
-        if (publish) timing->publish_ms=decode_stamp(timing)-began;
     }
     return result;
 }
@@ -903,14 +892,13 @@ static void rotate_square_clockwise(uint16_t *pixels,unsigned size)
 /* Decode native geometry into the viewport. Other shapes use bounded
  * row/column maps to crop and scale. */
 static int decode_present(uint32_t generation,uint8_t *jpeg,uint32_t length,
-                          bool publish,tirtc_video_local_decode_stats_t *timing)
+                          bool publish)
 {
     /* The sole codec worker owns these maps, including on size changes. */
     static uint16_t map_x[DECODE_MAP_W], map_y[DECODE_MAP_H];
     JPEG_INFO info;
     JPEG_IMAGE_BUF row;
     unsigned last_y=0, width=0, height=0;
-    uint32_t began=decode_stamp(timing);
     bool clockwise=false,fill=false;
     if (!jpeg_geometry(jpeg,length,&width,&height)) return VIDEO_ERROR_FRAME;
     /* Existing device peers may send landscape frames. Preserve their
@@ -932,15 +920,8 @@ static int decode_present(uint32_t generation,uint8_t *jpeg,uint32_t length,
         clockwise=s_rx_clockwise; fill=square || (s_wechat && s_incoming);
         liot_rtos_exit_critical();
     }
-    if (timing) {
-        timing->geometry_ms=decode_stamp(timing)-began;
-        timing->width=width;
-        timing->height=height;
-    }
     memset(&info,0,sizeof(info));
-    began=decode_stamp(timing);
     int info_result=JpegD_DecodeInfo(s_decoder,jpeg,length,&info);
-    if (timing) timing->info_ms=decode_stamp(timing)-began;
     if (info_result<0) return VIDEO_ERROR_FRAME;
     if (info.uWidth!=width || info.uHeight!=height ||
         info.uEdgedWidth<width || info.uEdgedWidth>RX_MAX_W || info.uEdgedHeight<height || info.uEdgedHeight>RX_MAX_H) return VIDEO_ERROR_FRAME;
@@ -973,9 +954,7 @@ static int decode_present(uint32_t generation,uint8_t *jpeg,uint32_t length,
         if (full_square) {
             if (!decode_current(generation)) return -1;
             JPEG_IMAGE_BUF image={JPEG_COLOR_FMT_RGB565,view_w,view_h,{s_output,NULL,NULL}};
-            began=decode_stamp(timing);
             const int full_result=JpegD_DecodeImage(s_decoder,&image);
-            if (timing) timing->rows_ms+=decode_stamp(timing)-began;
             if (!decode_current(generation)) return -1;
             if (full_result==0) {
                 offset=view_h;
@@ -983,9 +962,7 @@ static int decode_present(uint32_t generation,uint8_t *jpeg,uint32_t length,
                 /* DecodeImage advances the decoder even on failure. Reparse
                  * before overwriting the partial output with complete strips. */
                 memset(&info,0,sizeof(info));
-                began=decode_stamp(timing);
                 info_result=JpegD_DecodeInfo(s_decoder,jpeg,length,&info);
-                if (timing) timing->info_ms+=decode_stamp(timing)-began;
                 if (info_result!=0 || info.uWidth!=view_w || info.uHeight!=view_h ||
                     info.uEdgedWidth!=view_w || info.uEdgedHeight!=view_h)
                     return VIDEO_ERROR_FRAME;
@@ -997,19 +974,15 @@ static int decode_present(uint32_t generation,uint8_t *jpeg,uint32_t length,
             unsigned y=0;
             if (!decode_current(generation)) {result=-1;break;}
             tirtc_video_rx_priority_begin(s_task,boost);
-            began=decode_stamp(timing);
             if (packed_output) row.pData[0]=s_output+offset*view_w;
             const int rc=decode_line(&row,&y);
-            if (timing) { timing->rows_ms+=decode_stamp(timing)-began; ++timing->slices; }
             if (rc<0 || y!=offset) {result=VIDEO_ERROR_FRAME;break;}
-            began=decode_stamp(timing);
             if (!packed_output) {
                 const unsigned rows=view_h-y<16U?view_h-y:16U;
                 for (unsigned r=0; r<rows; ++r)
                     memcpy(s_output+(y+r)*view_w,s_line+r*row.uWidth+left,
                            view_w*sizeof(*s_output));
             }
-            if (timing) timing->copy_ms+=decode_stamp(timing)-began;
 #if TIRTC_F9_AV_FOCUS
             if (generation && (offset/16U & 3U)==3U) liot_rtos_task_sleep_ms(1U);
 #endif
@@ -1022,9 +995,7 @@ static int decode_present(uint32_t generation,uint8_t *jpeg,uint32_t length,
         if (result) return result;
         if (clockwise) {
             if (!decode_current(generation)) return -1;
-            began=decode_stamp(timing);
             rotate_square_clockwise(s_output,view_w);
-            if (timing) timing->copy_ms+=decode_stamp(timing)-began;
         }
         if (generation) {
             liot_rtos_enter_critical();
@@ -1032,11 +1003,9 @@ static int decode_present(uint32_t generation,uint8_t *jpeg,uint32_t length,
             s_diag.crop_x=left; s_diag.crop_y=0; s_diag.crop_width=view_w; s_diag.crop_height=view_h;
             liot_rtos_exit_critical();
         }
-        return publish_decoded_frame(generation,view_w,view_h,publish,timing);
+        return publish_decoded_frame(generation,view_w,view_h,publish);
     }
 #endif
-    /* The local experiment deliberately matches only the exact direct-view
-     * QVGA format. Never pass a different output shape to its UI-only run. */
     if (!generation) return VIDEO_ERROR_FRAME;
     unsigned display_w=clockwise?height:width, display_h=clockwise?width:height;
     unsigned crop_w=width, crop_h=height, crop_x=0, crop_y=0;
@@ -1083,11 +1052,8 @@ static int decode_present(uint32_t generation,uint8_t *jpeg,uint32_t length,
         unsigned y=0;
         if (!decode_current(generation)) {decode_result=-1;break;}
         tirtc_video_rx_priority_begin(s_task,boost);
-        began=decode_stamp(timing);
         int result=decode_line(&row,&y);
-        if (timing) { timing->rows_ms+=decode_stamp(timing)-began; ++timing->slices; }
         if (result<0 || y>=height || (i && y<=last_y)) {decode_result=VIDEO_ERROR_FRAME;break;}
-        began=decode_stamp(timing);
         last_y=y;
         unsigned end=y+16U<height ? y+16U : height;
         if (clockwise) {
@@ -1109,7 +1075,6 @@ static int decode_present(uint32_t generation,uint8_t *jpeg,uint32_t length,
                 for (unsigned dx=0; dx<out_w; dx++) dst[dx]=src[map_x[dx]];
             }
         }
-        if (timing) timing->copy_ms+=decode_stamp(timing)-began;
 #if TIRTC_VIDEO_RX_PRIORITY
         if (tirtc_video_rx_priority_active) {
             if (!tirtc_video_rx_pause(s_task,i+1U,protect_audio)) {
@@ -1124,7 +1089,7 @@ static int decode_present(uint32_t generation,uint8_t *jpeg,uint32_t length,
     if (!tirtc_video_rx_priority_end(s_task)) return VIDEO_ERROR_FRAME;
     if (decode_result) return decode_result;
     if (clockwise?next_col!=0U:next_row!=out_h) return VIDEO_ERROR_FRAME;
-    return publish_decoded_frame(generation,canvas_w,canvas_h,publish,timing);
+    return publish_decoded_frame(generation,canvas_w,canvas_h,publish);
 }
 
 /* Recheck after encoding: another task may have consumed memory meanwhile.
@@ -1370,12 +1335,11 @@ static void decode_slot(int slot,uint32_t generation,bool duplex,bool pace_recei
     uint32_t began=now_ms();
     if (square_call_video()) tirtc_video_wx_rx_advance(receive_rate,began);
     else if (pace_receive) tirtc_video_rate_advance_at(receive_rate,began,target_fps);
-    tirtc_video_local_decode_stats_t *timing=NULL;
 #if TIRTC_CALL_MEDIA_DIAGNOSTICS
     const uint32_t decoded_before=s_media_diag.decoded;
 #endif
     int ret=memory_ready ? decode_present(generation,s_rx[slot],s_rx_len[slot],
-                                           publish_video(),timing) : VIDEO_ERROR_MEMORY;
+                                           publish_video()) : VIDEO_ERROR_MEMORY;
     if (!ret) tirtc_rx_lcd_record(generation,TIRTC_RX_LCD_DEC);
     uint32_t elapsed=now_ms()-began;
 #if TIRTC_CALL_MEDIA_DIAGNOSTICS

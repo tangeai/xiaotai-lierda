@@ -24,16 +24,8 @@ static struct {
 } s_lock;
 
 
-#if TIRTC_VIDEO_VPU_HOST_TEST
-extern uint32_t tirtc_vpu_test_ipsr(void);
-extern uint32_t tirtc_vpu_test_primask(void);
-extern uint32_t tirtc_vpu_test_basepri(void);
-#define READ_IPSR() tirtc_vpu_test_ipsr()
-#define READ_PRIMASK() tirtc_vpu_test_primask()
-#define READ_BASEPRI() tirtc_vpu_test_basepri()
-#else
 #if !defined(__arm__) && !defined(__thumb__)
-#error "VPU diagnostics require the audited ARM target or explicit host fakes"
+#error "VPU lock adapter requires the audited ARM target"
 #endif
 static uint32_t read_ipsr(void) { uint32_t v; __asm volatile("mrs %0, ipsr":"=r"(v)); return v; }
 static uint32_t read_primask(void) { uint32_t v; __asm volatile("mrs %0, primask":"=r"(v)); return v; }
@@ -41,7 +33,6 @@ static uint32_t read_basepri(void) { uint32_t v; __asm volatile("mrs %0, basepri
 #define READ_IPSR() read_ipsr()
 #define READ_PRIMASK() read_primask()
 #define READ_BASEPRI() read_basepri()
-#endif
 
 static bool worker_context(void)
 {

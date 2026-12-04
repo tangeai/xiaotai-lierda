@@ -39,12 +39,6 @@ typedef enum {
 /* GUI mailbox/transfer boundaries only. The generation travels with pixels. */
 void tirtc_video_note_ui(uint32_t generation, tirtc_video_ui_event_t event);
 #endif
-/* Stage wall times for the opt-in local JPEG/UI benchmark. Each named phase
- * is a subset of total_ms and can include RTOS preemption while in that phase. */
-typedef struct {
-    uint32_t total_ms, geometry_ms, info_ms, rows_ms, copy_ms, publish_ms;
-    uint32_t slices, width, height;
-} tirtc_video_local_decode_stats_t;
 /* Exact, complete /v1/device/profile payload: MJPEG, never simulated H.264. */
 const char *tirtc_video_profile_json(void);
 #endif

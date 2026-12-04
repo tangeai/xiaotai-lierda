@@ -456,11 +456,6 @@ static void aec_worker(void *argument)
     }
 }
 
-#ifdef DEMO_AI_AUDIO_AEC_TEST
-/* Deterministic host scheduler; not linked into device firmware. */
-void demo_ai_audio_aec_service_for_test(void) { aec_worker_step(); }
-#endif
-
 static int aec_start(void)
 {
     uint32_t started;
