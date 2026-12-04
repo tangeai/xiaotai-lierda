@@ -696,10 +696,10 @@ int demo_ai_audio_discard_capture_timed(const demo_ai_audio_lease_t *lease,
     return 0;
 }
 
+#if !DEMO_AI_AUDIO_AEC_ENABLE
 /* OP_PLAY held. Queue 1200 ms without waiting for DMA: connection work can
  * run while these samples advance the codec ramp. The final 80 ms remains
  * attached to the first speech item, including after a natural queue FINISH. */
-#if !DEMO_AI_AUDIO_AEC_ENABLE
 static int queue_session_silence(uint32_t *accepted_ms)
 {
     int result;
@@ -728,8 +728,17 @@ int demo_ai_audio_prewarm_session(const demo_ai_audio_lease_t *lease, uint32_t *
 #if DEMO_AI_AUDIO_AEC_ENABLE
     if (s_aec_fault) { leave(OP_PLAY); return AEC_ERR_FAULT; }
     s_session_warm_pending = s_session_prewarmed = false;
+#if TIRTC_BOARD_NT26F9D0
+    if (lease->owner == DEMO_AI_AUDIO_OWNER_AI && s_speaker_level) {
+        /* The F9 playback DMA starts on its third 40 ms slot. Queue the
+         * three silent slots together so the first syllable follows startup. */
+        static const int16_t silence[3U * AEC_CHUNK_SAMPLES];
+        result = aec_play(lease, silence, 3U * AEC_CHUNK_SAMPLES);
+        if (!result) *queued_ms = 3U * AEC_CHUNK_SAMPLES / 16U;
+    }
+#endif
     leave(OP_PLAY);
-    return 0;
+    return result;
 #else
     /* Room must finish its cold preamble before join/receive, including L0.
      * Otherwise unmuting could insert 1200ms ahead of a 500ms RX queue. */
@@ -851,6 +860,25 @@ int demo_ai_audio_play_warm(const demo_ai_audio_lease_t *lease, const int16_t *p
     if (!queued_extra_ms) return -1;
     return queue_playback(lease, pcm, samples, true, queued_extra_ms);
 }
+
+#if DEMO_AI_AUDIO_AEC_ENABLE
+int demo_ai_audio_discard_playback(const demo_ai_audio_lease_t *lease)
+{
+    int result = enter(lease, OP_PLAY, true);
+    if (result) return result;
+    liot_rtos_enter_critical();
+    if (lease->owner != DEMO_AI_AUDIO_OWNER_AI) result = DEMO_AI_AUDIO_ERR_INVALID_LEASE;
+    else if (s_aec_fault) result = AEC_ERR_FAULT;
+    else if (s_aec_stopping || s_aec_retiring || s_aec_stop_requested) result = AEC_ERR_BUSY;
+    else {
+        s_aec_read = s_aec_count = 0;
+        s_aec_partial_waiting = false;
+    }
+    liot_rtos_exit_critical();
+    leave(OP_PLAY);
+    return result;
+}
+#endif
 
 bool demo_ai_audio_play_done(const demo_ai_audio_lease_t *lease)
 {

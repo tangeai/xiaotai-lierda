@@ -1,8 +1,8 @@
 /*
  * Pin mapping matches official V04 demo/src/demo_key.c and the reference
  * xiaotai-lierda tirtc/src/ui/key_input.c: KEY0 GPIO20/pin5, KEY1 GPIO22/pin19,
- * both function 0 and active low. This LCD port already enables the AON rail.
- * Do not reconfigure GPIO25/shared power, KEY2/wakeup, PWRKEY or global IRQs.
+ * both function 0. KEY2 uses WAKEUPAD_0. The three inputs are active low.
+ * The LCD port enables the existing AON rail. Leave PWRKEY and GPIO25 to the board.
  */
 #include "tirtc_keys.h"
 #include <stdbool.h>
@@ -13,10 +13,48 @@
 #define KEY_REPEAT_START_MS 600U
 #define KEY_REPEAT_MS 200U
 #define KEY_INVALID 255U
+#define AI_KEY_DEBOUNCE_MS 40U
 
 static bool s_initialized, s_armed;
 static uint8_t s_candidate = KEY_INVALID, s_stable = KEY_INVALID, s_active;
 static uint32_t s_candidate_since, s_repeat_due;
+static bool s_ai_initialized;
+static uint8_t s_ai_candidate = KEY_INVALID, s_ai_stable = KEY_INVALID;
+static uint32_t s_ai_candidate_since;
+
+static void ai_key_wakeup(void *arg) { (void)arg; }
+
+void tirtc_keys_init_ai(void)
+{
+    const liot_wakeup_cfg_t config = {
+        .wakeup_pull = LIOT_FORCE_PULL_UP, .wakeup_edge = L_INT_EDGE_FALL
+    };
+    if (s_ai_initialized) return;
+    int result = Liot_WakeupIntInit(L_WAKEUPAD_0, config, ai_key_wakeup, NULL);
+    s_ai_initialized = result == 0;
+    if (result) liot_trace("[KEY] KEY2 wakeup pad init failed ret=%d\r\n", result);
+}
+
+bool tirtc_keys_poll_ai_press(uint32_t now_ms)
+{
+    if (!s_ai_initialized) return false;
+    liot_gpiolvl_e level = Liot_WakeupPadGetLevel(L_WAKEUPAD_0);
+    if (level != L_IO_LOW && level != L_IO_HIGH) {
+        s_ai_candidate = s_ai_stable = KEY_INVALID;
+        return false;
+    }
+    if (s_ai_candidate != (uint8_t)level) {
+        s_ai_candidate = (uint8_t)level;
+        s_ai_candidate_since = now_ms;
+        return false;
+    }
+    if (s_ai_stable == s_ai_candidate ||
+        (uint32_t)(now_ms - s_ai_candidate_since) < AI_KEY_DEBOUNCE_MS)
+        return false;
+    bool pressed = s_ai_stable == L_IO_HIGH && level == L_IO_LOW;
+    s_ai_stable = s_ai_candidate;
+    return pressed;
+}
 
 static void reset_input(void)
 {

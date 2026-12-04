@@ -218,6 +218,7 @@ void user_main(void)
         liot_trace("[tirtc] startup failed; UI was not started");
     } else {
         if (tirtc_keys_init() != 0) liot_trace("[keys14] KEY0/KEY1 initialization failed; touch volume remains available\r\n");
+        tirtc_keys_init_ai();
         liot_trace("[app13] display startup returned; starting data services");
         tirtc_status_event("界面启动完成");
         /* Show APP Flash and real heap immediately. No network/storage call
@@ -276,6 +277,7 @@ void user_main(void)
         uint32_t now = liot_rtos_get_running_time();
         int volume_delta = tirtc_keys_poll(now);
         if (ui_ready && volume_delta) (void)tirtc_ui_request_volume_delta(volume_delta);
+        if (ui_ready && tirtc_keys_poll_ai_press(now)) (void)tirtc_ai_interrupt();
         if ((uint32_t)(now - preferences_tick) < 500U) continue;
         preferences_tick = now;
         /* Cache-only expiry: keep stale bars off screen even if the modem

@@ -8,17 +8,17 @@
 
 ## 1. 下载与校验
 
-本分支候选版 #730 为 [2026_12_04_11_14_54_hm_pro.binpkg](2026_12_04_11_14_54_hm_pro.binpkg)。在文件预览页下载原始文件，核对 [SHA-256 校验清单](SHA256SUMS.txt)。文件名时间取应用编译完成时间（UTC+8）。
+当前版本 #735 为 [2026_12_04_15_45_09_hm_pro.binpkg](2026_12_04_15_45_09_hm_pro.binpkg)。在文件预览页下载原始文件，核对 [SHA-256 校验清单](SHA256SUMS.txt)。文件名时间取应用编译完成时间（UTC+8）。
 
 在 Windows PowerShell 中进入下载目录后计算摘要。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\2026_12_04_11_14_54_hm_pro.binpkg
+Get-FileHash -Algorithm SHA256 .\2026_12_04_15_45_09_hm_pro.binpkg
 ```
 
 烧录前将结果和清单中同名条目的十六进制摘要核对，字母大小写等价。摘要不一致时重新下载对应的完整包。
 
-已发布版本可下载 [2026_11_26_19_23_29_hm_pro.binpkg](2026_11_26_19_23_29_hm_pro.binpkg)，校验值见同一清单。
+历史版本可下载 [2026_12_04_11_14_54_hm_pro.binpkg](2026_12_04_11_14_54_hm_pro.binpkg) 或 [2026_11_26_19_23_29_hm_pro.binpkg](2026_11_26_19_23_29_hm_pro.binpkg)，校验值见同一清单。
 
 <a id="flash"></a>
 

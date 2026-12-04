@@ -2710,6 +2710,16 @@ bool demo_tirtc_ai_standby_allowed(void)
     return allowed;
 }
 
+bool demo_tirtc_ai_prefetch_allowed(void)
+{
+    bool allowed;
+    liot_rtos_enter_critical();
+    allowed = s_ready && !s_restart_required && runtime_session_idle_locked() &&
+              runtime_route_matches();
+    liot_rtos_exit_critical();
+    return allowed;
+}
+
 bool demo_tirtc_ai_standby_valid(uint32_t generation)
 {
     bool valid;

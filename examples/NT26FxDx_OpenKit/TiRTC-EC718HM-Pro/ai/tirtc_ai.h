@@ -5,6 +5,8 @@
 int tirtc_ai_start_service(void);
 /* RAM-only admission hint; includes queued starts and cleanup reservations. */
 bool tirtc_ai_has_session(void);
+/* Request a one-shot interruption of the current AI reply. */
+int tirtc_ai_interrupt(void);
 /* HOME/CLOCK may prepare a revocable, audio-free idle connection. Page/stop
  * actions also invalidate idle attempts; START reuses one without a second
  * WHIP. Other registered runtime features disable this optional optimization. */

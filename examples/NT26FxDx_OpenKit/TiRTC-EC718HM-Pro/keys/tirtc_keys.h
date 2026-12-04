@@ -1,6 +1,7 @@
-/* V04 KEY0/KEY1 volume events. No UI, persistence or audio I/O here. */
+/* V04 volume keys and the AI interrupt key. */
 #ifndef TIRTC_KEYS_H
 #define TIRTC_KEYS_H
+#include <stdbool.h>
 #include <stdint.h>
 
 /* Call once after the display has enabled the board's shared 3.3 V rail.
@@ -16,4 +17,7 @@ int tirtc_keys_init(void);
  * Startup-held, both-held and invalid inputs require a stable full release
  * before another press. No task, heap, waits, UI callbacks or file writes. */
 int tirtc_keys_poll(uint32_t now_ms);
+/* KEY2 has independent input initialization and one event per stable press. */
+void tirtc_keys_init_ai(void);
+bool tirtc_keys_poll_ai_press(uint32_t now_ms);
 #endif

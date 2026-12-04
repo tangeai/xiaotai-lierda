@@ -36,7 +36,11 @@
 #define AI_PLAY_BATCH 24U
 #define AI_PLAY_AHEAD_MS 480U
 #define AI_PLAY_BUDGET_MS 20U
+#if TIRTC_BOARD_NT26F9D0 && DEMO_AI_AUDIO_AEC_ENABLE
+#define AI_PREROLL_SAMPLES 1280U /* 80 ms, two 40 ms slots as on Lite. */
+#else
 #define AI_PREROLL_SAMPLES 3840U /* 240 ms at 16 kHz, independent of Opus bitrate. */
+#endif
 #define AI_PREROLL_WAIT_MS 120U
 #define AI_PLAY_POLL_MS 5U
 #define AI_AUDIO_CLEANUP_RETRY_MS 1000U
@@ -46,6 +50,7 @@
 #define AI_TX_FAILURE_LOG_MS 1000U
 #if DEMO_AI_AUDIO_AEC_ENABLE
 #define AI_RECORD_FAILURE_LIMIT_MS 3000U
+#define AI_SPEECH_IDLE_MS 800U
 #define AI_REMOTE_TAIL_QUIET_MS 1200U
 #define AI_REMOTE_TAIL_STALL_MS 3000U
 #endif
@@ -120,12 +125,17 @@ static uint32_t s_record_failure_since, s_record_failure_generation;
 static bool s_remote_tail, s_remote_tail_quiet;
 static uint32_t s_remote_tail_progress, s_remote_tail_quiet_since;
 static uint32_t s_mic_capture_generation;
+static bool s_server_speaking, s_reply_ended;
+static bool s_drop_interrupted_audio, s_interrupted_round_ended, s_interrupted_start_seen;
+static uint32_t s_speech_at, s_interrupted_rx_ms;
+static uint32_t s_reply_generation, s_key_interrupt_request, s_key_interrupt_generation;
 #endif
 /* A background attempt has its own immutable request generation. Promotion
  * changes intent, not the generation passed through the managed callback. */
 static bool s_promoted_attempt;
 static bool s_standby, s_access_ready, s_start_sent, s_background_cleanup, s_resume_after_cleanup;
 static bool s_home_eligible = true, s_idle_ready_seen, s_idle_retry_pending;
+static bool s_idle_prefetch_attempted;
 static uint8_t s_idle_failures;
 static uint32_t s_idle_ready_since, s_idle_retry_at, s_access_at;
 static uint32_t s_idle_route, s_idle_epoch;
@@ -317,6 +327,18 @@ static void audio_received(tirtc_conn_t conn, const TIRTCFRAMEINFO *frame, void 
         samples<=0 || samples>DEMO_AI_OPUS_MAX_DECODE_SAMPLES || (samples&1)) {
         s_rx_drops++; s_rx_bad_frames++; liot_rtos_exit_critical(); return;
     }
+#if DEMO_AI_AUDIO_AEC_ENABLE
+    if (s_drop_interrupted_audio) {
+        uint32_t now = tick();
+        if ((uint32_t)(now - s_interrupted_rx_ms) < AI_SPEECH_IDLE_MS) {
+            s_interrupted_rx_ms = now;
+            liot_rtos_exit_critical();
+            return;
+        }
+        /* The first new packet can arrive before the AI task sees the gap. */
+        s_drop_interrupted_audio = false;
+    }
+#endif
     /* Mute is intentional: do not preserve old speech for a later unmute. */
     if (!s_ui.speaker_enabled || !s_ui.volume || s_speaker_mute_pending || s_speaker_draining) { liot_rtos_exit_critical(); return; }
     if (frame->length>AI_RX_BYTES-s_rx_queued || s_rx_count>=AI_RX_PACKETS ||
@@ -483,9 +505,7 @@ static void cleanup_step(void)
 }
 static int start_command(void)
 {
-#if TIRTC_LOCAL_ACK_ENABLE
     if (!requested() || !ready() || !route_current()) return -1;
-#endif
     cJSON *root = cJSON_CreateObject(), *params = cJSON_CreateObject(), *input = cJSON_CreateObject(), *output = cJSON_CreateObject();
     char *json; bool ok; int result = -1;
     (void)snprintf(s_rpc_id, sizeof(s_rpc_id), "%08lx-%08lx", (unsigned long)s_running, (unsigned long)tick());
@@ -499,13 +519,11 @@ static int start_command(void)
     if (ok) { ok = cJSON_AddItemToObject(root,"params",params); if (ok) params = NULL; }
     json = ok ? cJSON_PrintUnformatted(root) : NULL;
     if (json) {
-#if TIRTC_LOCAL_ACK_ENABLE
         /* Formatting/allocation can be preempted by cancel or a route change.
          * Recheck immediately before the irreversible SDK submission. */
         if (!requested() || !ready() || !route_current()) {
             cJSON_free(json); cJSON_Delete(root); return -1;
         }
-#endif
         startup_stage("cmd_submit",tick(),0);
         result = demo_tirtc_send_command(DEMO_TIRTC_OWNER_AI,s_generation,AI_CMD,json,(uint32_t)strlen(json));
         startup_stage("cmd_return",tick(),result);
@@ -527,6 +545,8 @@ static bool profile(const cJSON *o)
     if (o == NULL) return true;
     return codec && !strcmp(codec,"opus") && cJSON_IsNumber(rate) && rate->valuedouble == 16000 && cJSON_IsNumber(channels) && channels->valuedouble == 1;
 }
+static bool playback_blocks_capture(bool speaker, uint8_t volume);
+
 static void caption(const cJSON *params)
 {
     const char *text = json_string(params,"text"), *emotion = json_string(params,"emotion"), *utterance = json_string(params,"utterance_id");
@@ -534,11 +554,13 @@ static void caption(const cJSON *params)
         *final = cJSON_GetObjectItemCaseSensitive(params,"is_final"), *uid = cJSON_GetObjectItemCaseSensitive(params,"utterance_id");
     char id[64]; size_t used; bool is_ai, append, new_group, clipped;
     if (!text || !cJSON_IsNumber(type)) return;
-    s_suppression_hint = s_prime_wait_hint = false;
     id[0] = 0;
     if (utterance) (void)text_copy(id,sizeof(id),utterance);
     else if (cJSON_IsNumber(uid)) (void)snprintf(id,sizeof(id),"%.0f",uid->valuedouble);
     is_ai = type->valueint == 1; append = cJSON_IsNumber(mode) && mode->valueint == 1;
+#if DEMO_AI_AUDIO_AEC_ENABLE
+    if (is_ai && s_drop_interrupted_audio) return;
+#endif
     liot_rtos_enter_critical();
     new_group = !s_ui.ai_caption[0] || s_ui.ai_caption_is_ai != is_ai || strcmp(id,s_ui.ai_utterance_id);
     if (new_group || !append) {
@@ -551,8 +573,17 @@ static void caption(const cJSON *params)
     if (emotion) (void)text_copy(s_ui.ai_emotion,sizeof(s_ui.ai_emotion),emotion);
     s_ui.ai_revision++;
     liot_rtos_exit_critical();
-    show(is_ai ? TIRTC_AI_SPEAKING : (cJSON_IsTrue(final) ? TIRTC_AI_THINKING : TIRTC_AI_LISTENING),
-         is_ai ? "AI 回复中" : (cJSON_IsTrue(final) ? "AI 正在思考" : "正在聆听"));
+    bool keep_state = s_suppression_hint || s_prime_wait_hint ||
+                      playback_blocks_capture(s_ui.speaker_enabled, s_ui.volume);
+#if DEMO_AI_AUDIO_AEC_ENABLE
+    keep_state = keep_state || s_remote_tail;
+#endif
+    if (keep_state) tirtc_ai_publish();
+    else if (!s_ui.mic_enabled || !s_ui.mic_gain) {
+        s_suppression_hint = true;
+        show(TIRTC_AI_LISTENING,"麦克风已关闭");
+    } else show(cJSON_IsTrue(final) && !is_ai ? TIRTC_AI_THINKING : TIRTC_AI_LISTENING,
+                cJSON_IsTrue(final) && !is_ai ? "AI 正在思考" : "正在聆听");
 }
 static const char *call_error_message(const char *status)
 {
@@ -649,6 +680,7 @@ static void begin_remote_tail(void)
     s_remote_tail_progress=tick();
     s_tx_failure_active=false;
     liot_rtos_enter_critical(); s_ui.audio_level=0; liot_rtos_exit_critical();
+    show(TIRTC_AI_RESTING,"正在播放尾音");
 }
 #endif
 static bool command_notification(const cJSON *root)
@@ -657,6 +689,25 @@ static bool command_notification(const cJSON *root)
         !cJSON_GetObjectItemCaseSensitive(root,"result") &&
         !cJSON_GetObjectItemCaseSensitive(root,"error");
 }
+#if DEMO_AI_AUDIO_AEC_ENABLE
+static void resume_interrupted_downlink(bool next_round)
+{
+    liot_rtos_enter_critical();
+    if (s_drop_interrupted_audio) {
+        /* A lone delayed round_start can belong to the cancelled reply.
+         * Require a boundary or a quiet media interval, as on Lite. */
+        if ((next_round && (s_interrupted_round_ended ||
+                           (!s_play_guard && s_interrupted_start_seen))) ||
+            (uint32_t)(tick() - s_interrupted_rx_ms) >= AI_SPEECH_IDLE_MS) {
+            s_drop_interrupted_audio = false;
+        } else if (next_round && !s_play_guard) {
+            s_interrupted_start_seen = true;
+        }
+    }
+    liot_rtos_exit_critical();
+}
+#endif
+
 static void handle_command(ai_cmd_t *message)
 {
     cJSON *root; const cJSON *result, *params, *error; const char *id, *method, *session, *version;
@@ -678,15 +729,15 @@ static void handle_command(ai_cmd_t *message)
             !profile(cJSON_GetObjectItemCaseSensitive(result,"input_audio")) || !profile(cJSON_GetObjectItemCaseSensitive(result,"output_audio"))) {
             cJSON_Delete(root); finish(AI_ERR_PROTOCOL); return;
         }
-        /* Audio was prepared/primed before HTTP/WHIP. Re-preparing here would
-         * reset the codec and discard the overlap that hides cold-start time. */
+        /* Audio was prepared/primed before start_session. Re-preparing here
+         * would reset the codec and discard any overlap with connection setup. */
         if(!s_audio_owned || !s_audio_started || !requested() || !ready() || !route_current()) {
             cJSON_Delete(root); finish(requested() ? AI_ERR_NOT_READY : 0); return;
         }
         s_promoted_attempt=false;
         s_controls_dirty = true; s_phase = AI_ACTIVE; s_deadline = 0; s_timestamp = tick();
         startup_stage("session_ready",tick(),0);
-        s_prime_wait_hint=s_play_guard && (pending(s_play_until) || !demo_ai_audio_play_done(&s_lease));
+        s_prime_wait_hint=playback_blocks_capture(s_ui.speaker_enabled,s_ui.volume);
         show(s_prime_wait_hint ? TIRTC_AI_THINKING : TIRTC_AI_LISTENING,
              s_prime_wait_hint ? "正在准备音频" : "正在聆听");
         tirtc_status_event("AI 会话已就绪");
@@ -705,8 +756,34 @@ static void handle_command(ai_cmd_t *message)
         }
         if (!command_notification(root)) { cJSON_Delete(root); return; }
         if (!strcmp(method,"caption")) caption(params);
-        else if (!strcmp(method,"round_start")) { s_suppression_hint=s_prime_wait_hint=false; show(TIRTC_AI_SPEAKING,"AI 回复中"); }
-        else if (!strcmp(method,"round_end")) { s_suppression_hint=s_prime_wait_hint=false; show(TIRTC_AI_LISTENING,"正在聆听"); }
+        else if (!strcmp(method,"round_start")) {
+#if DEMO_AI_AUDIO_AEC_ENABLE
+            resume_interrupted_downlink(true);
+            if (s_drop_interrupted_audio) { cJSON_Delete(root); return; }
+            liot_rtos_enter_critical();
+            if (s_reply_ended ||
+                (!s_server_speaking && !s_rx_count && !(s_play_guard && s_play_continuing)))
+                ++s_reply_generation;
+            s_server_speaking = true;
+            s_reply_ended = false;
+            s_speech_at = tick();
+            liot_rtos_exit_critical();
+#endif
+            if (s_ui.speaker_enabled && s_ui.volume) {
+                s_suppression_hint = true;
+                show(TIRTC_AI_SPEAKING,"AI 回复中");
+            }
+        }
+        else if (!strcmp(method,"round_end")) {
+#if DEMO_AI_AUDIO_AEC_ENABLE
+            s_server_speaking = false;
+            s_reply_ended = s_interrupted_round_ended = true;
+            s_speech_at = tick();
+#endif
+            /* The final audio can arrive after this marker. The media worker
+             * reopens the microphone only after the queue and hardware drain. */
+            s_suppression_hint = true;
+        }
         else if (!strcmp(method,"end_session")) {
             cJSON_Delete(root);
 #if DEMO_AI_AUDIO_AEC_ENABLE
@@ -718,25 +795,9 @@ static void handle_command(ai_cmd_t *message)
         }
 #if DEMO_AI_AUDIO_AEC_ENABLE
         else if (!strcmp(method,"interrupt")) {
-            uint8_t speaker_level, mic_level;
-            cJSON_Delete(root);
-            if (s_remote_tail) { finish(0); return; }
-            /* Drop the interrupted reply before the blocking Stop. Frames
-             * arriving during Stop may already belong to the next reply. */
-            discard_audio_queue(); s_play_guard=false; s_controls_dirty=true;
-            if (demo_ai_audio_stop(&s_lease)) { finish(AI_ERR_AUDIO); return; }
-            s_record_failure_active=false;
-            /* Pro Stop deliberately closes its public ready gate even after
-             * the AEC worker rebuilt VEM. Reopen this lease before more PCM,
-             * but never revive a user-cancelled/invalidated session. */
-            if(!requested() || !ready() || !route_current()) { finish(requested() ? AI_ERR_NOT_READY : 0); return; }
-            liot_rtos_enter_critical();
-            s_speaker_draining=false;
-            speaker_level=s_ui.speaker_enabled && !s_speaker_mute_pending ? s_ui.volume : 0;
-            mic_level=s_ui.mic_enabled ? s_ui.mic_gain : 0;
-            liot_rtos_exit_critical();
-            if(demo_ai_audio_prepare_session(&s_lease,speaker_level,mic_level)) finish(AI_ERR_AUDIO);
-            return;
+            /* An unsolicited cloud interruption must not cut the speaker.
+             * A notification after the key press can mark the old boundary. */
+            if (s_drop_interrupted_audio) s_interrupted_round_ended = true;
         }
 #endif
     }
@@ -877,7 +938,16 @@ static bool submit_playback(bool speaker, uint8_t volume)
             if(!s_first_pcm_logged) {
                 s_first_pcm_logged=true; startup_stage("first_pcm_queued",now,(int)extra);
             }
-            if(s_prime_wait_hint) { s_prime_wait_hint=false; show(TIRTC_AI_SPEAKING,"AI 回复中"); }
+#if DEMO_AI_AUDIO_AEC_ENABLE
+            s_speech_at = now;
+            if (!s_reply_ended) s_server_speaking = true;
+#endif
+            if (s_ui.ai_state != TIRTC_AI_SPEAKING
+#if DEMO_AI_AUDIO_AEC_ENABLE
+                && !s_remote_tail
+#endif
+               ) show(TIRTC_AI_SPEAKING,"AI 回复中");
+            s_suppression_hint = true;
             s_played++; s_play_guard=true; s_play_until=s_play_audio_until+120U;
             s_play_continuing=true; s_preroll_waiting=false;
             consume_audio(samples); s_play_retry=false;
@@ -945,9 +1015,58 @@ static bool pause_capture(void)
     liot_rtos_enter_critical(); s_ui.audio_level=0; liot_rtos_exit_critical();
     return true;
 }
+
+static bool playback_blocks_capture(bool speaker, uint8_t volume)
+{
+    if (s_play_guard) return true;
+    if (!speaker || !volume) return false;
+#if DEMO_AI_AUDIO_AEC_ENABLE
+    if (s_server_speaking) return true;
+#endif
+    return s_preroll_waiting || queued_audio_samples() != 0;
+}
+
+#if DEMO_AI_AUDIO_AEC_ENABLE
+static void process_key_interrupt(void)
+{
+    static const char command[] = "{\"jsonrpc\":\"2.0\",\"method\":\"interrupt\"}";
+    liot_rtos_enter_critical();
+    uint32_t request = s_key_interrupt_request;
+    s_key_interrupt_request = 0;
+    bool current = request && s_want && request == s_request && request == s_running &&
+                   s_key_interrupt_generation == s_reply_generation;
+    if (!current || s_remote_tail || s_drop_interrupted_audio ||
+        !s_ui.speaker_enabled || !s_ui.volume ||
+        !(s_server_speaking || s_rx_count || (s_play_guard && s_play_continuing))) {
+        liot_rtos_exit_critical();
+        return;
+    }
+    bool notify_cloud = !s_reply_ended;
+    s_drop_interrupted_audio = true;
+    s_interrupted_round_ended = s_reply_ended;
+    s_interrupted_start_seen = false;
+    s_interrupted_rx_ms = tick();
+    s_server_speaking = false;
+    liot_rtos_exit_critical();
+
+    discard_audio_queue();
+    s_record_failure_active = false;
+    s_suppression_hint = true;
+    if (demo_ai_audio_discard_playback(&s_lease)) { finish(AI_ERR_AUDIO); return; }
+    s_play_audio_until = s_play_until = tick();
+    s_play_sample_remainder = 0;
+    s_play_guard = !demo_ai_audio_play_done(&s_lease);
+    if (notify_cloud && requested() && ready() && route_current()) {
+        int result = demo_tirtc_send_command(DEMO_TIRTC_OWNER_AI, s_generation, AI_CMD,
+                                            command, sizeof(command) - 1U);
+        if (result < 0) liot_trace("[AI] KEY2 interrupt send failed ret=%d\r\n", result);
+    }
+}
+#endif
+
 static void media_step(void)
 {
-    int result; bool speaker, mic, dirty, suppress_capture, mute_edge, effective_speaker; uint8_t volume, mic_gain; unsigned i; uint32_t peak=0, discarded_ms=0;
+    int result; bool speaker, mic, dirty, mute_edge, effective_speaker; uint8_t volume, mic_gain; unsigned i; uint32_t peak=0, discarded_ms=0;
 #if DEMO_AI_AUDIO_AEC_ENABLE
     uint32_t mic_capture_generation;
 #endif
@@ -958,11 +1077,7 @@ static void media_step(void)
     if(mute_edge)s_speaker_draining=true;
     effective_speaker=speaker && !s_speaker_draining; liot_rtos_exit_critical();
     if(mute_edge)discard_audio_queue();
-    if (!mic || !mic_gain
-#if !DEMO_AI_AUDIO_AEC_ENABLE
-        || (speaker && volume && s_play_guard)
-#endif
-       ) s_tx_failure_active=false;
+    if (!mic || !mic_gain) s_tx_failure_active=false;
     if (dirty || volume!=s_applied_volume || mic_gain!=s_applied_mic_gain || effective_speaker!=s_applied_speaker || mic!=s_applied_mic) {
         if (demo_ai_audio_set_levels(&s_lease,effective_speaker ? volume : 0,mic ? mic_gain : 0)) { finish(AI_ERR_AUDIO); return; }
         /* Account for capture discarded by a level change before
@@ -993,16 +1108,29 @@ static void media_step(void)
         if(!s_play_guard) {
             liot_rtos_enter_critical(); s_speaker_draining=false; liot_rtos_exit_critical();
         }
-#if !DEMO_AI_AUDIO_AEC_ENABLE
-        (void)pause_capture(); return;
-#endif
     }
-    suppress_capture=!mic || !mic_gain;
-#if !DEMO_AI_AUDIO_AEC_ENABLE
-    suppress_capture=suppress_capture || (speaker && volume &&
-        (s_play_guard || s_preroll_waiting || queued_audio_samples()!=0));
+#if DEMO_AI_AUDIO_AEC_ENABLE
+    if (!s_play_guard && !queued_audio_samples() &&
+        (uint32_t)(tick() - s_speech_at) >= AI_SPEECH_IDLE_MS) {
+        s_server_speaking = s_reply_ended = false;
+    }
 #endif
-    if(suppress_capture) { (void)pause_capture(); return; }
+    if (playback_blocks_capture(effective_speaker, volume)) {
+        if (!demo_ai_audio_is_ready(&s_lease)) { finish(AI_ERR_AUDIO); return; }
+        if (s_ui.ai_state == TIRTC_AI_LISTENING && !s_prime_wait_hint)
+            show(TIRTC_AI_SPEAKING,"AI 回复中");
+        s_suppression_hint = true;
+        (void)pause_capture();
+        return;
+    }
+    if (!mic || !mic_gain) {
+        if (s_ui.ai_state != TIRTC_AI_LISTENING ||
+            strcmp(s_ui.ai_status, "麦克风已关闭") != 0)
+            show(TIRTC_AI_LISTENING,"麦克风已关闭");
+        s_suppression_hint = true;
+        (void)pause_capture();
+        return;
+    }
     if(s_capture_paused) {
 #if DEMO_AI_AUDIO_AEC_ENABLE
         /* The AEC HAL opens a fresh mailbox on every capture. There is no
@@ -1055,7 +1183,10 @@ static void media_step(void)
     /* The SDK record call is synchronous; STOP can arrive during its wait. */
     if (!requested() || !ready() || !route_current()) return;
     /* A mute accepted while the synchronous capture waited applies to this frame. */
-    liot_rtos_enter_critical(); mic=s_ui.mic_enabled && s_ui.mic_gain!=0; liot_rtos_exit_critical();
+    liot_rtos_enter_critical();
+    mic=s_ui.mic_enabled && s_ui.mic_gain!=0;
+    speaker=s_ui.speaker_enabled; volume=s_ui.volume;
+    liot_rtos_exit_critical();
 #if DEMO_AI_AUDIO_AEC_ENABLE
     liot_rtos_enter_critical();
     mic=mic && mic_capture_generation==s_mic_capture_generation;
@@ -1071,11 +1202,7 @@ static void media_step(void)
     }
     for(i=0;i<DEMO_AI_AUDIO_FRAME_SAMPLES;++i) { int32_t v=s_record[i]; uint32_t n=(uint32_t)(v<0 ? -v : v); if(n>peak)peak=n; }
     liot_rtos_enter_critical(); s_ui.audio_level=(uint8_t)(!mic || peak<512U ? 0U : peak<4096U ? 1U : peak<12288U ? 2U : 3U); liot_rtos_exit_critical();
-    if (!mic || suppress_capture
-#if !DEMO_AI_AUDIO_AEC_ENABLE
-        || (speaker && volume && (s_play_guard || queued_audio_samples()!=0))
-#endif
-       ) {
+    if (!mic || playback_blocks_capture(speaker,volume)) {
         /* Do not upload stale captured data after protection/mute expires. */
         if(demo_ai_audio_discard_capture_timed(&s_lease,&discarded_ms)) { finish(AI_ERR_AUDIO); return; }
         if(mic && s_ui.ai_state==TIRTC_AI_LISTENING) { s_suppression_hint=true; show(TIRTC_AI_SPEAKING,"播放收尾，暂缓收音"); }
@@ -1084,7 +1211,6 @@ static void media_step(void)
         s_timestamp+=DEMO_AI_AUDIO_FRAME_MS+discarded_ms;
         s_capture_paused=true; s_capture_pause_at=tick(); s_capture_pause_remainder=0; return;
     }
-    if(s_suppression_hint || s_prime_wait_hint) { s_suppression_hint=s_prime_wait_hint=false; show(TIRTC_AI_LISTENING,"正在聆听"); }
     {
         TIRTCFRAMEINFO frame; size_t used=0U;
         int encoded=demo_ai_opus_encode_20ms(s_record,s_uplink_opus,sizeof(s_uplink_opus));
@@ -1098,12 +1224,13 @@ static void media_step(void)
 #endif
         result=demo_tirtc_get_send_buffer_used(DEMO_TIRTC_OWNER_AI,s_generation,&used);
         liot_rtos_enter_critical();
-        mic=s_ui.mic_enabled && s_ui.mic_gain && s_want && s_request==s_running;
+        mic=s_ui.mic_enabled && s_ui.mic_gain && s_want && s_request==s_running && !s_lost;
+        speaker=s_ui.speaker_enabled; volume=s_ui.volume;
 #if DEMO_AI_AUDIO_AEC_ENABLE
         mic=mic && mic_capture_generation==s_mic_capture_generation && !s_remote_tail;
 #endif
         liot_rtos_exit_critical();
-        if(!mic || !ready() || !route_current()) return;
+        if(!mic || !ready() || !route_current() || playback_blocks_capture(speaker,volume)) return;
         if(result==0 && used>AI_SEND_HIGH_WATER_BYTES) {
             /* Drop this fresh frame rather than queue more stale user speech.
              * Playback and capture continue; recovery sends only new PCM. */
@@ -1118,7 +1245,13 @@ static void media_step(void)
      * invent an error for a nonnegative result or compare it to PCM length. */
     if (result >= 0) {
         s_tx_failure_active=false;
-        if (result > 0) s_tx++;
+        if (result > 0) {
+            s_tx++;
+            if (s_suppression_hint || s_prime_wait_hint) {
+                s_suppression_hint=s_prime_wait_hint=false;
+                show(TIRTC_AI_LISTENING,"正在聆听");
+            }
+        }
     } else {
         uint32_t now=tick(); bool first=!s_tx_failure_active;
         s_tx_drops++;
@@ -1142,10 +1275,16 @@ static void reset_attempt(uint32_t attempt, uint32_t credential, uint32_t clicke
 #if DEMO_AI_AUDIO_AEC_ENABLE
     s_remote_tail=s_remote_tail_quiet=false;
     s_record_failure_active=false;
+    s_server_speaking=s_reply_ended=false;
+    s_speech_at=s_interrupted_rx_ms=0;
 #endif
     s_tx_failure_active=s_tx_failure_logged=false; s_capture_paused=s_prime_wait_hint=false;
     s_media_step_seen=false; s_media_gap_max=s_rx_peak=s_rx_drop_bytes=s_rx_bad_frames=s_cmd_drops=s_play_errors=s_rebuffers=0;
     liot_rtos_enter_critical(); s_running=attempt; s_credential_epoch=credential;
+#if DEMO_AI_AUDIO_AEC_ENABLE
+    s_reply_generation=s_key_interrupt_request=0;
+    s_drop_interrupted_audio=s_interrupted_round_ended=false;
+#endif
     s_whip_done=s_lost=false; s_connection=NULL;
     s_speaker_mute_pending=s_speaker_draining=false;
     s_running_clicked_at=s_request==attempt && s_want ? s_clicked_at : clicked; s_first_rx_seen=s_first_rx_logged=s_first_pcm_logged=s_first_signal_logged=false;
@@ -1172,7 +1311,7 @@ static bool prepare_audio(void)
     if(result) { finish(AI_ERR_AUDIO); return false; }
     if(prewarm_ms) {
         s_play_audio_until=tick()+prewarm_ms; s_play_until=s_play_audio_until+120U;
-        s_play_guard=true; /* Pure silence: first real frame still uses warm80. */
+        s_play_guard=true; /* Pure silence, accounted separately from replies. */
     }
     startup_stage("prewarm_queued",tick(),(int)prewarm_ms);
     if(!requested() || !ready() || !route_current()) { finish(requested() ? AI_ERR_NOT_READY : 0); return false; }
@@ -1296,26 +1435,29 @@ static void claim_and_connect(void)
         if(s_standby) startup_stage("begin",tick(),0);
         s_standby=false; s_phase=AI_TOKEN;
         clear_caption(); show(TIRTC_AI_THINKING,"正在连接 AI");
-#if !TIRTC_LOCAL_ACK_ENABLE
+#if !TIRTC_LOCAL_ACK_ENABLE && !TIRTC_BOARD_NT26F9D0
         if(!prepare_audio()) return;
 #endif
     }
     /* Expired idle credentials are never used, nor fetched while holding an
      * idle lease. A foreground retry may fetch as in the release20 cold path. */
     if(!s_access_ready && !foreground) { finish(0); return; }
-    if(!s_access_ready && !fetch_access()) return;
+    if (s_access_ready) {
+        if (foreground) startup_stage("token_ready",tick(),1);
+    } else if (!fetch_access()) return;
     if(!attempt_current() || !ready() || !route_current()) { finish(requested() ? AI_ERR_NOT_READY : 0); return; }
     if(s_standby && !demo_tirtc_ai_standby_valid(s_generation)) { s_resume_after_cleanup=requested(); finish(0); return; }
     submit_connect();
-#if TIRTC_LOCAL_ACK_ENABLE
+#if TIRTC_LOCAL_ACK_ENABLE || TIRTC_BOARD_NT26F9D0
     /* Submit the asynchronous WHIP job before preparing foreground audio.
-     * Idle preconnect must still never start the audio hardware or cue. */
+     * Idle preconnect leaves the audio hardware idle. */
     if (foreground && s_phase==AI_CONNECT) (void)prepare_audio();
 #endif
 }
 static void begin(void)
 {
     uint32_t attempt, credential, clicked;
+    bool prefetched = s_access_ready;
     liot_rtos_enter_critical();
     attempt=s_request; credential=s_requested_credential_epoch; clicked=s_clicked_at;
     s_standby=false;
@@ -1323,6 +1465,10 @@ static void begin(void)
     reset_attempt(attempt,credential,clicked); startup_stage("begin",tick(),0);
     if(!requested()) { finish(0); return; }
     if(!ready() || !route_current()) { finish(AI_ERR_NOT_READY); return; }
+    s_access_ready = prefetched && s_access.credential_epoch == credential &&
+                     s_route.generation == s_idle_route && s_route.sim_id == s_idle_sim &&
+                     (uint32_t)(tick()-s_access_at) < AI_ACCESS_TTL_MS;
+    if (!s_access_ready) demo_binding_clear_ai_access(&s_access);
     s_phase=AI_WAIT_OWNER; s_deadline=tick()+AI_OWNER_WAIT_MS;
     clear_caption(); show(TIRTC_AI_THINKING,"正在连接 AI");
     claim_and_connect();
@@ -1348,20 +1494,56 @@ static void standby_begin(void)
 }
 static void idle_prepare_step(void)
 {
-    demo_binding_snapshot_t binding; tirtc_network_snapshot_t route; bool eligible;
-    liot_rtos_enter_critical(); eligible=s_home_eligible && s_ui.mic_enabled && s_ui.mic_gain; liot_rtos_exit_critical();
-    if(!eligible || !ready() || !demo_tirtc_ai_standby_allowed()) { s_idle_ready_seen=false; return; }
+    demo_binding_snapshot_t binding;
+    tirtc_network_snapshot_t route;
+    bool eligible, wanted, deferred;
+    int result;
+    liot_rtos_enter_critical();
+    wanted = s_want;
+    eligible = s_home_eligible && s_ui.mic_enabled && s_ui.mic_gain;
+    liot_rtos_exit_critical();
+    if (wanted) return; /* The foreground click may consume the cached grant. */
+    if (!eligible || !ready()) {
+        if (s_access_ready) demo_binding_clear_ai_access(&s_access);
+        s_access_ready = s_idle_ready_seen = false;
+        return;
+    }
     if(s_idle_retry_pending) {
         if(pending(s_idle_retry_at)) return;
         s_idle_retry_pending=false;
     }
     demo_binding_get_snapshot(&binding); tirtc_network_get_snapshot(&route);
     if(!s_idle_ready_seen || s_idle_route!=route.generation || s_idle_epoch!=binding.credential_epoch || s_idle_sim!=route.sim_id) {
+        if (s_access_ready) demo_binding_clear_ai_access(&s_access);
+        s_access_ready = s_idle_prefetch_attempted = false;
         s_idle_ready_seen=true; s_idle_ready_since=tick();
         s_idle_route=route.generation; s_idle_epoch=binding.credential_epoch; s_idle_sim=route.sim_id;
         return;
     }
-    if((uint32_t)(tick()-s_idle_ready_since)>=AI_STANDBY_SETTLE_MS) standby_begin();
+    if ((uint32_t)(tick()-s_idle_ready_since) < AI_STANDBY_SETTLE_MS) return;
+    if (demo_tirtc_ai_standby_allowed()) {
+        standby_begin();
+        return;
+    }
+    if (s_access_ready && (uint32_t)(tick()-s_access_at) >= AI_ACCESS_TTL_MS) {
+        demo_binding_clear_ai_access(&s_access);
+        s_access_ready = false;
+    }
+    /* A permanent incoming listener prevents transport standby on HM Pro.
+     * Only prefetch a grant, once per idle period, leaving the RTC owner free. */
+    if (s_idle_prefetch_attempted || !demo_tirtc_ai_prefetch_allowed()) return;
+    result = demo_binding_prefetch_ai_access(&s_access, &deferred);
+    if (deferred) {
+        s_idle_ready_since = tick();
+        return;
+    }
+    s_idle_prefetch_attempted = true;
+    if (result != 0) return;
+    tirtc_network_get_snapshot(&route);
+    s_access_ready = ready() && s_access.credential_epoch == s_idle_epoch &&
+                     route.generation == s_idle_route && route.sim_id == s_idle_sim;
+    if (s_access_ready) s_access_at = tick();
+    else demo_binding_clear_ai_access(&s_access);
 }
 static void promote_standby(void)
 {
@@ -1383,7 +1565,7 @@ static void promote_standby(void)
 #else
     startup_stage("connected",tick(),1);
     s_phase=AI_NEGOTIATE; s_deadline=tick()+10000U;
-    if(start_command()<0) finish(AI_ERR_PROTOCOL);
+    if(start_command()<0) finish(requested() ? AI_ERR_PROTOCOL : 0);
 #endif
 }
 static void diagnostics(void)
@@ -1471,7 +1653,7 @@ static void step(void)
         if(s_phase==AI_CONNECT && done) {
             startup_stage("connected",s_connected_at,s_whip_error);
             if(s_whip_error || !s_connection) finish(s_whip_error ? s_whip_error : AI_ERR_LOST);
-            else { s_phase=AI_NEGOTIATE; s_deadline=tick()+10000U; if(start_command()<0)finish(AI_ERR_PROTOCOL); }
+            else { s_phase=AI_NEGOTIATE; s_deadline=tick()+10000U; if(start_command()<0)finish(requested() ? AI_ERR_PROTOCOL : 0); }
         }
 #endif
         /* A command stream must not starve capture, deadlines or cancellation. */
@@ -1479,6 +1661,12 @@ static void step(void)
             handle_command(&s_commands[slot]); liot_rtos_enter_critical(); s_commands[slot].used=0; liot_rtos_exit_critical();
         }
         if((s_phase==AI_CONNECT || s_phase==AI_NEGOTIATE) && !pending(s_deadline)) finish(AI_ERR_TIMEOUT);
+#if DEMO_AI_AUDIO_AEC_ENABLE
+        if(s_phase==AI_ACTIVE) {
+            process_key_interrupt();
+            resume_interrupted_downlink(false);
+        }
+#endif
         if(s_phase==AI_ACTIVE
 #if DEMO_AI_AUDIO_AEC_ENABLE
             && !s_remote_tail
@@ -1533,6 +1721,24 @@ bool tirtc_ai_has_session(void)
     liot_rtos_exit_critical();
     return busy;
 }
+int tirtc_ai_interrupt(void)
+{
+#if DEMO_AI_AUDIO_AEC_ENABLE
+    liot_rtos_enter_critical();
+    bool accepted = s_phase == AI_ACTIVE && s_want && s_request == s_running &&
+                    !s_remote_tail && !s_drop_interrupted_audio && !s_key_interrupt_request &&
+                    s_ui.speaker_enabled && s_ui.volume &&
+                    (s_server_speaking || s_rx_count || (s_play_guard && s_play_continuing));
+    if (accepted) {
+        s_key_interrupt_request = s_request;
+        s_key_interrupt_generation = s_reply_generation;
+    }
+    liot_rtos_exit_critical();
+    if (accepted) { signal_worker(); return 0; }
+#endif
+    return -1;
+}
+
 int tirtc_ai_action(const tirtc_ui_action_t *a)
 {
     bool stop=false;

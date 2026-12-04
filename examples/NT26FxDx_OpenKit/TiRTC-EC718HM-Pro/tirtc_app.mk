@@ -87,7 +87,7 @@ endif
 endif # F6D_D audio / independent F9D_D audio contract
 # Command-line backend changes must also rebuild existing product objects.
 ifeq ($(BOARD_PROFILE),nt26f9d0_prodisplay)
-TIRTC_F9_MEDIA_FLAGS := $(if $(filter y,$(TIRTC_CALL_MEDIA_DIAGNOSTICS)),1,0) $(if $(filter y,$(TIRTC_VIDEO_PERF_DIAGNOSTICS)),1,0)
+TIRTC_F9_MEDIA_FLAGS := $(if $(filter y,$(TIRTC_CALL_MEDIA_DIAGNOSTICS)),1,0) $(if $(filter y,$(TIRTC_VIDEO_PERF_DIAGNOSTICS)),1,0) $(if $(filter y,$(TIRTC_LOCAL_ACK_ENABLE)),1,0)
 endif
 TIRTC_BUILD_SETTINGS := $(strip $(TIRTC_AUDIO_AEC_EN) $(TIRTC_AUDIO_AEC_DELAY) $(TIRTC_AUDIO_FREE_GUARD_EN) $(TIRTC_F9_MEDIA_FLAGS))
 TIRTC_AEC_STAMP := $(BUILDDIR)/pro_aec_config.h
@@ -177,7 +177,8 @@ TIRTC_CFILES := $(TOP)/$(TIRTC_DIR)/user_main.c \
                 $(TOP)/$(TIRTC_DIR)/status/tirtc_status.c \
                 $(TIRTC_STORAGE_CFILES) \
                 $(TIRTC_UI_CFILES)
-ifeq ($(BOARD_PROFILE),nt26f9d0_prodisplay)
+ifeq ($(TIRTC_LOCAL_ACK_ENABLE),y)
+CFLAGS_DEFS += -DTIRTC_LOCAL_ACK_ENABLE=1
 TIRTC_CFILES += $(TOP)/$(TIRTC_DIR)/media/local_ack.c
 endif
 ifeq ($(TIRTC_AUDIO_FREE_GUARD_EN),y)

@@ -814,7 +814,7 @@ static void render_home(void)
     lv_obj_set_style_text_line_space(caption_label, 4, 0);
     lv_label_set_long_mode(caption_label, LV_LABEL_LONG_WRAP);
     lv_obj_align(caption_label, LV_ALIGN_BOTTOM_MID, 0, 0);
-    wake_hint = ui_label(ui_screen, "点击表情开始对话\n连接后直接说话", 16, 195, 288, UI_MUTED);
+    wake_hint = ui_label(ui_screen, "点击表情开始对话\n显示正在聆听后说话", 16, 195, 288, UI_MUTED);
     lv_obj_set_style_text_align(wake_hint, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_line_space(wake_hint, 4, 0);
     lv_obj_t *tap = ui_panel(ui_screen, 48, 66, 224, 108, false);
@@ -1323,7 +1323,7 @@ static const char *home_wake_text(void)
     if (!ui_state.speaker_enabled)
         return "扬声器已关闭\n可继续对话，回复仅显示字幕";
     if (!ui_state.volume) return "扬声器静音（音量0）\n请调高音量";
-    return "点击表情开始对话\n连接后直接说话";
+    return "点击表情开始对话\n显示正在聆听后说话";
 }
 static void refresh_home(void)
 {

@@ -174,7 +174,8 @@ int demo_ai_audio_play(const demo_ai_audio_lease_t *lease,
  * changes; it must wait for this tail before joining. Other owners invalidate
  * early credit when the speaker level changes before speech.
  * On failure queued_ms=0; WARM_PARTIAL requires normal safe session cleanup.
- * With AEC, this is a validated no-op: queued_ms=0, no old DAC preamble. */
+ * With F9 AEC, the AI lease queues 120 ms of silent DMA priming when audible.
+ * Other AEC owners receive queued_ms=0. */
 int demo_ai_audio_prewarm_session(const demo_ai_audio_lease_t *lease,
                                  uint32_t *queued_ms);
 /* Begin a new playback burst with silent PA/codec settling time and the first
@@ -197,6 +198,10 @@ int demo_ai_audio_play_warm(const demo_ai_audio_lease_t *lease,
 /* Ordinary mode: advisory SDK FINISH. AEC: local queue/worker plus a
  * conservative 160-ms tail after the last real PCM. Neither is a DMA barrier. */
 bool demo_ai_audio_play_done(const demo_ai_audio_lease_t *lease);
+#if DEMO_AI_AUDIO_AEC_ENABLE
+/* Drop AI PCM still in the application ring. The hardware tail still drains. */
+int demo_ai_audio_discard_playback(const demo_ai_audio_lease_t *lease);
+#endif
 /* Requests SDK stop; does not cancel a blocked record or synchronously drain
  * DMA in ordinary mode. AEC mutes, allows a 200-ms drain grace, then stops
  * RX before TX and rebuilds capture through its worker (10-second caller

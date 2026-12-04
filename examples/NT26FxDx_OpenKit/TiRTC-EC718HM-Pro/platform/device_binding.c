@@ -1457,7 +1457,8 @@ static int binding_http_request_timeout_mode(const char *url_string,
                                              int response_capacity,
                                              int *http_status,
                                              uint32_t timeout_ms,
-                                             bool defer_success_cleanup);
+                                             bool defer_success_cleanup,
+                                             bool *deferred);
 
 /* libliot_https owns a singleton worker.  Provisioning and AI token fetches
  * run in different application tasks, so every complete HTTP lifecycle must
@@ -1486,7 +1487,7 @@ static int binding_http_request_timeout(const char *url_string,
 {
     return binding_http_request_timeout_mode(
         url_string, method, request_body, extra_headers, response,
-        response_capacity, http_status, timeout_ms, false);
+        response_capacity, http_status, timeout_ms, false, NULL);
 }
 
 static int binding_http_request_timeout_mode(const char *url_string,
@@ -1497,7 +1498,8 @@ static int binding_http_request_timeout_mode(const char *url_string,
                                              int response_capacity,
                                              int *http_status,
                                              uint32_t timeout_ms,
-                                             bool defer_success_cleanup)
+                                             bool defer_success_cleanup,
+                                             bool *deferred)
 {
     uint32_t started_ms;
     uint32_t elapsed_ms;
@@ -1509,10 +1511,17 @@ static int binding_http_request_timeout_mode(const char *url_string,
      * client.  Use the caller's own operation budget for lock acquisition;
      * the caller can retry while media/control workers remain responsive. */
     if (s_http_mutex == NULL ||
-        liot_rtos_mutex_lock(s_http_mutex, timeout_ms) !=
+        liot_rtos_mutex_lock(s_http_mutex, deferred ? 0U : timeout_ms) !=
             LIOT_OSI_SUCCESS)
     {
-        liot_trace("[BIND-HTTP] mutex unavailable\r\n");
+        if (deferred) *deferred = true;
+        else liot_trace("[BIND-HTTP] mutex unavailable\r\n");
+        return BIND_ERR_HTTP_MUTEX;
+    }
+    if (deferred && s_http_cleanup_pending)
+    {
+        *deferred = true;
+        (void)liot_rtos_mutex_unlock(s_http_mutex);
         return BIND_ERR_HTTP_MUTEX;
     }
 
@@ -1778,7 +1787,8 @@ void demo_binding_clear_ai_access(demo_binding_ai_access_t *access)
     if (access) binding_secure_zero(access, sizeof(*access));
 }
 
-int demo_binding_fetch_ai_access(demo_binding_ai_access_t *out)
+static int binding_fetch_ai_access(demo_binding_ai_access_t *out, uint32_t timeout_ms,
+                                   bool *deferred)
 {
     binding_services_t services;
     binding_nvm_record_t credentials;
@@ -1859,11 +1869,11 @@ int demo_binding_fetch_ai_access(demo_binding_ai_access_t *out)
 
     if (binding_http_request_timeout_mode(request_url, LIOT_HTTPC_METHOD_GET,
                                       NULL, auth_headers, response,
-                                      sizeof(response), &http_status, 15000U, true) != 0 ||
+                                      sizeof(response), &http_status, timeout_ms, true, deferred) != 0 ||
         http_status != 200)
     {
-        liot_trace("[BIND-AI] token HTTP failed status=%d\r\n",
-                   http_status);
+        if (!deferred || !*deferred)
+            liot_trace("[BIND-AI] token HTTP failed status=%d\r\n", http_status);
         ret = BIND_ERR_AI_HTTP;
         goto cleanup;
     }
@@ -1965,6 +1975,18 @@ cleanup:
         demo_binding_clear_ai_access(out);
     }
     return ret;
+}
+
+int demo_binding_fetch_ai_access(demo_binding_ai_access_t *out)
+{
+    return binding_fetch_ai_access(out, 15000U, NULL);
+}
+
+int demo_binding_prefetch_ai_access(demo_binding_ai_access_t *out, bool *deferred)
+{
+    if (!deferred) return BIND_ERR_AI_JSON;
+    *deferred = false;
+    return binding_fetch_ai_access(out, 3000U, deferred);
 }
 
 /* Restore the upstream service transport surface with an explicit lifetime

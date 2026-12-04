@@ -205,7 +205,9 @@ static void settings_refresh(void)
     /* A background network snapshot must not move the open dropdown's cursor. */
     if (!lv_dropdown_is_open(view.mic_gain)) lv_dropdown_set_selected(view.mic_gain, ui_state.mic_gain);
     if (!lv_dropdown_is_open(view.sleep)) lv_dropdown_set_selected(view.sleep, selection);
+#if TIRTC_LOCAL_ACK_ENABLE
     if (!lv_dropdown_is_open(view.ack)) lv_dropdown_set_selected(view.ack, ui_state.acknowledgement_male ? 1 : 0);
+#endif
 }
 
 static void settings_render(void)
@@ -220,7 +222,9 @@ static void settings_render(void)
     view.microphone = settings_switch(settings_row(panel, "麦克风", 104), TIRTC_ACTION_SET_MIC_ENABLED);
     view.mic_gain = settings_choice(settings_row(panel, "麦克风音量", 156), "L0 静音\nL1\nL2\nL3\nL4\nL5\nL6\nL7\nL8\nL9\nL10", TIRTC_ACTION_SET_MIC_GAIN);
     view.sleep = settings_choice(settings_row(panel, "自动息屏", 208), "1 分钟\n5 分钟\n10 分钟\n30 分钟\n永不", TIRTC_ACTION_SET_SLEEP_MINUTES);
+#if TIRTC_LOCAL_ACK_ENABLE
     view.ack = settings_choice(settings_row(panel, "回应声", 260), "女声\n男声", TIRTC_ACTION_SET_ACK_VOICE);
+#endif
     settings_refresh();
 }
 

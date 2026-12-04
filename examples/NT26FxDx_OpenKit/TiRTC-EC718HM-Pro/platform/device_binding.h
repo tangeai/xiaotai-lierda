@@ -29,6 +29,8 @@ typedef struct {
 } demo_binding_ai_access_t;
 /* AI worker only. Credentials never enter UI or diagnostic logs. */
 int demo_binding_fetch_ai_access(demo_binding_ai_access_t *out);
+/* Reports deferred when the shared HTTP client is occupied. */
+int demo_binding_prefetch_ai_access(demo_binding_ai_access_t *out, bool *deferred);
 void demo_binding_clear_ai_access(demo_binding_ai_access_t *access);
 typedef enum {
     DEMO_BIND_IDLE = 0, DEMO_BIND_WAIT_NETWORK, DEMO_BIND_DISCOVERING,

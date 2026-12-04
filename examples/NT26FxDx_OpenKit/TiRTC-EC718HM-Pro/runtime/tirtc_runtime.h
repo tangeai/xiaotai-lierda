@@ -170,6 +170,8 @@ int demo_tirtc_session_claim(demo_tirtc_owner_e owner,
  * promotion cannot reclassify an already-borrowed callback as foreground.
  * Connection results, errors and disconnect notifications remain enabled. */
 bool demo_tirtc_ai_standby_allowed(void);
+/* A credential prefetch does not claim an RTC owner or register a listener. */
+bool demo_tirtc_ai_prefetch_allowed(void);
 int demo_tirtc_ai_standby_claim(uint32_t *session_generation);
 bool demo_tirtc_ai_standby_valid(uint32_t session_generation);
 int demo_tirtc_ai_standby_promote(uint32_t session_generation);
