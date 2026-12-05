@@ -91,6 +91,10 @@ HM Pro 固件命名为 `YYYY_MM_DD_HH_MM_SS_hm_pro.binpkg`，同目录的 `SHA25
 
 自行编译的合并包使用本次生成的 `SHA256SUMS.txt` 校验。独立应用包和资源安装包可用 `Get-FileHash -Algorithm SHA256` 记录摘要；应用仓库中的清单对应其预编译文件。打包元数据和编译路径可能使新固件的整包哈希与历史发布包不同。
 
+## 利尔达 TiRTC 接入与调试技能
+
+使用 `$lierda-tirtc-product`，可从客户原理图出发选择 OpenKit 板型和参考实现，完成 TiRTC 接入、构建、应用区更新、串口诊断和功能验收。覆盖 EC718PM Lite、PM Pro 和 HM Pro 的配套流程。[安装与使用](skills/lierda-tirtc-product/README.md)
+
 ## 从使用到开发
 
 三款产品在同一份 SDK 下各有应用代码、板级配置和编译输出。

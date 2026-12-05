@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "patterns": [
+    {
+      "event": "boot",
+      "regex": "\\[BOOT45\\] powerup_reason=\\d+"
+    },
+    {
+      "event": "start",
+      "regex": "\\[AI21\\] startup request=(?P<request>\\d+) stage=begin elapsed_ms=(?P<ms>\\d+) detail=-?\\d+\\b"
+    },
+    {
+      "event": "credential",
+      "regex": "\\[AI21\\] startup request=(?P<request>\\d+) stage=token_ready elapsed_ms=(?P<ms>\\d+) detail=-?\\d+\\b"
+    },
+    {
+      "event": "rtc",
+      "regex": "\\[AI21\\] startup request=(?P<request>\\d+) stage=connected elapsed_ms=(?P<ms>\\d+) detail=-?\\d+\\b"
+    },
+    {
+      "event": "cmd_submit",
+      "regex": "\\[AI21\\] startup request=(?P<request>\\d+) stage=cmd_submit elapsed_ms=(?P<ms>\\d+) detail=-?\\d+\\b"
+    },
+    {
+      "event": "cmd_return",
+      "regex": "\\[AI21\\] startup request=(?P<request>\\d+) stage=cmd_return elapsed_ms=(?P<ms>\\d+) detail=-?\\d+\\b"
+    },
+    {
+      "event": "ack_rx",
+      "regex": "\\[AI21\\] startup request=(?P<request>\\d+) stage=ack_rx elapsed_ms=(?P<ms>\\d+) detail=-?\\d+\\b"
+    },
+    {
+      "event": "ack_handled",
+      "regex": "\\[AI21\\] startup request=(?P<request>\\d+) stage=ack_handled elapsed_ms=(?P<ms>\\d+) detail=-?\\d+\\b"
+    },
+    {
+      "event": "session",
+      "regex": "\\[AI21\\] startup request=(?P<request>\\d+) stage=session_ready elapsed_ms=(?P<ms>\\d+) detail=-?\\d+\\b"
+    },
+    {
+      "event": "audio_ready",
+      "regex": "\\[AI21\\] startup request=(?P<request>\\d+) stage=audio_ready elapsed_ms=(?P<ms>\\d+) detail=-?\\d+\\b"
+    },
+    {
+      "event": "prewarm",
+      "regex": "\\[AI21\\] startup request=(?P<request>\\d+) stage=prewarm_queued elapsed_ms=(?P<ms>\\d+) detail=-?\\d+\\b"
+    },
+    {
+      "event": "first_sdk",
+      "regex": "\\[AI21\\] startup request=(?P<request>\\d+) stage=first_rx elapsed_ms=(?P<ms>\\d+) detail=-?\\d+\\b"
+    },
+    {
+      "event": "first_submit",
+      "regex": "\\[AI21\\] startup request=(?P<request>\\d+) stage=first_pcm_queued elapsed_ms=(?P<ms>\\d+) detail=-?\\d+\\b"
+    },
+    {
+      "event": "first_signal",
+      "regex": "\\[AI21\\] startup request=(?P<request>\\d+) stage=first_signal_pcm elapsed_ms=(?P<ms>\\d+) detail=-?\\d+\\b"
+    },
+    {
+      "event": "end",
+      "regex": "\\[AI21\\] startup request=(?P<request>\\d+) stage=end elapsed_ms=(?P<ms>\\d+) detail=(?P<result>-?\\d+)\\b"
+    }
+  ],
+  "device_regex": null,
+  "required_events": [
+    "start",
+    "rtc",
+    "session",
+    "first_sdk",
+    "first_signal",
+    "end"
+  ],
+  "phase_order": [
+    "start",
+    "rtc",
+    "first_signal"
+  ],
+  "startup_event": "first_signal",
+  "thresholds_ms": {},
+  "minimum_sessions_per_device": 1
+}

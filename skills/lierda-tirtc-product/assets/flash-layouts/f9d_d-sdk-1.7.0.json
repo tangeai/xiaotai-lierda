@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "scope": "Select only after confirming the target uses NT26F9D0/F9D_D Release_V0107.",
+  "target": {
+    "modem": "NT26F9D0",
+    "modempkg": "F9D_D",
+    "productname": "EC718HM_PRD"
+  },
+  "sdk": {
+    "distribution": "Lierda CAT1.bis OpenCPU",
+    "ref": "Release_V0107",
+    "version": "1.7.0",
+    "commit": "59f1250c4b8caad4bbf4f74167b7b39c79097f8c"
+  },
+  "partition_sha256": "3a65f386d12f107e6c30c28acc6207f8842c890f3a8a925ce7f8b01a10c642f0",
+  "application": {
+    "physical_address": "0x002C1000",
+    "lna_address": "0x00AC1000",
+    "capacity": "0x002B4000"
+  },
+  "expected_images": [
+    {
+      "address": "0x00803000",
+      "capacity": "0x00020000",
+      "sha256": "6743229009df330455c6bb9ecd3cf6324c386ee8b733d0d557cb08ab1e3385d1",
+      "role": "bootloader"
+    },
+    {
+      "address": "0x008CD000",
+      "capacity": "0x001DC000",
+      "sha256": "9292a1d1b7c33168dab10bc0bb66c27dd53a1204889a2feaf325cc31e20eecb1",
+      "role": "AP"
+    },
+    {
+      "address": "0x0082D000",
+      "capacity": "0x000A0000",
+      "sha256": "64e88a6b97954749403c4b1a6fed765552a67e033f1cc9e6ee883914aef7ba2b",
+      "role": "CP"
+    },
+    {
+      "address": "0x00AC1000",
+      "capacity": "0x002B4000",
+      "role": "application; SHA256 comes from the current requested firmware"
+    }
+  ],
+  "user_data": {
+    "fs_physical_start": "0x00575000",
+    "fs_bytes": "0x00262000",
+    "application_erase_end_exclusive": "0x00575000"
+  },
+  "evidence": "OpenKit Release_V0107 components/basePkg/F9D_D/partition_info.txt and distributed BL/AP/CP images"
+}

@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "status": "draft-requires-product-targets",
+  "board_id": null,
+  "firmware_sha256": null,
+  "environment": null,
+  "network_conditions": null,
+  "targets_confirmed_by": null,
+  "targets_confirmed_at": null,
+  "budget": {"maximum_test_minutes": null, "maximum_sim_data_mb": null},
+  "metrics": [
+    {"name": "ai_ui_to_first_audible", "unit": "ms", "required_samples": 10, "p50_max": null, "p95_max": null, "maximum": null, "measurement": "physical_audio_or_user_observation"},
+    {"name": "ai_ui_to_first_play_submit", "unit": "ms", "required_samples": 10, "p50_max": null, "p95_max": null, "maximum": null, "measurement": "device_monotonic_events"},
+    {"name": "call_answer_to_first_audible", "unit": "ms", "required_samples": 10, "p95_max": null, "maximum": null, "measurement": "both_devices_and_audio"},
+    {"name": "room_intent_to_joined", "unit": "ms", "required_samples": 10, "p95_max": null, "maximum": null, "measurement": "device_monotonic_events"},
+    {"name": "call_success_rate", "unit": "ratio", "required_samples": 20, "minimum": null, "measurement": "count_all_attempts_including_timeouts"},
+    {"name": "unexpected_reboots", "unit": "count", "maximum": 0, "measurement": "boot_reason_and_capture_continuity"},
+    {"name": "decoder_or_playback_errors", "unit": "count", "maximum": 0, "measurement": "per_session_counters"},
+    {"name": "steady_state_audio_gap", "unit": "ms", "p95_max": null, "maximum": null, "measurement": "media_timestamps_plus_waveform"},
+    {"name": "aec_echo_attenuation", "unit": "dB", "minimum": null, "measurement": "controlled_acoustic_test_with_levels"},
+    {"name": "video_uplink_peer_received", "unit": "unique_frames/s", "minimum": null, "applies_when": "video_uplink", "measurement": "peer_received_unique_frames_over_active_window"},
+    {"name": "video_downlink_presented", "unit": "unique_frames/s", "minimum": null, "applies_when": "video_downlink_display", "measurement": "complete_presentations_over_active_window"},
+    {"name": "av_presentation_skew", "unit": "ms", "p95_max": null, "applies_when": "synchronized_av", "measurement": "absolute_audio_video_offset_with_common_markers"},
+    {"name": "idle_current", "unit": "mA", "maximum": null, "measurement": "external_meter_with_supply_path_recorded"},
+    {"name": "minimum_free_heap", "unit": "bytes", "minimum": null, "measurement": "minimum_and_largest_free_block_during_stress"},
+    {"name": "maximum_stack_usage", "unit": "bytes", "maximum": null, "measurement": "per_task_high_water_mark_with_units_verified"}
+  ],
+  "results": []
+}

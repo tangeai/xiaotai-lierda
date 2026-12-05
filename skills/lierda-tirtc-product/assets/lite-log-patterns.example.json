@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "patterns": [
+    {
+      "event": "boot",
+      "regex": "\\[BOOT\\] powerup_reason=\\d+"
+    },
+    {
+      "event": "start",
+      "regex": "\\[AI-LATENCY\\] request=(?P<request>\\d+) start=(?P<ms>\\d+(?:\\.\\d+)?) ms"
+    },
+    {
+      "event": "credential",
+      "regex": "\\[AI-LATENCY\\] token_ready=(?P<ms>\\d+(?:\\.\\d+)?) ms"
+    },
+    {
+      "event": "rtc",
+      "regex": "\\[AI-LATENCY\\] whip_ready=(?P<ms>\\d+(?:\\.\\d+)?) ms"
+    },
+    {
+      "event": "session",
+      "regex": "\\[AI-LATENCY\\] session_ready=(?P<ms>\\d+(?:\\.\\d+)?) ms"
+    },
+    {
+      "event": "first_submit",
+      "regex": "\\[AI-LATENCY\\] first_audio_submit=(?P<ms>\\d+(?:\\.\\d+)?) ms"
+    },
+    {
+      "event": "end",
+      "regex": "\\[AI\\] request=(?P<request>\\d+) complete result=(?P<result>-?\\d+) resources released"
+    },
+    {
+      "event": "fault",
+      "regex": "\\[AI\\] state=\\d+ error=(?P<result>-[1-9]\\d*|[1-9]\\d*)\\b"
+    },
+    {
+      "event": "warning",
+      "regex": "jitter-audio-skip|recv-old-seg"
+    }
+  ],
+  "device_regex": "^(?:\\S+\\s+host_mono_ms=\\d+(?:\\.\\d+)?\\s+)?device=(?P<device>[A-Za-z0-9_.-]+)\\b",
+  "required_events": [
+    "start",
+    "credential",
+    "rtc",
+    "session",
+    "first_submit",
+    "end"
+  ],
+  "phase_order": [
+    "start",
+    "credential",
+    "rtc",
+    "session",
+    "first_sdk",
+    "first_decode",
+    "first_submit",
+    "audible"
+  ],
+  "startup_event": "first_submit",
+  "thresholds_ms": {},
+  "minimum_sessions_per_device": 1
+}

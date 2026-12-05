@@ -1,0 +1,831 @@
+{
+  "schema_version": 1,
+  "vendor_tool": {
+    "name": "FlashToolCLI",
+    "version": "4.1.23",
+    "source_release": "FlashToolCLI_V4.1.23_260807",
+    "platform": "Windows",
+    "executable_path": "FlashToolCLI.exe",
+    "extractor_path": "fcelf.exe",
+    "executable_sha256": "d39b5a2771f90020e7e5dda296239c421dad6fd42026e628a8cad11baa4096ac",
+    "extractor_sha256": "3e9b745f02d4b0c0440dd59339d4ef14259746dd89dd98eeccc4d8561201950a"
+  },
+  "distribution": {
+    "url": "https://opendocs.lierda.com/fs/lierda_upgrade_tool/lierda_upgrade_tool_latest.zip",
+    "member_directory": "lierda_upgrade_tool/_internal/resources/flasher_tool/FlashToolCLI_V4.1.23_260807",
+    "bytes": 636364692,
+    "sha256": "d81cebdb1f84d5c4028b49ef11fdaf47dc078eb5da64cf8ef0930ffe9aff1956"
+  },
+  "files": [
+    {
+      "path": "FlashToolCLI.exe",
+      "sha256": "d39b5a2771f90020e7e5dda296239c421dad6fd42026e628a8cad11baa4096ac",
+      "bytes": 7127579,
+      "role": "runtime"
+    },
+    {
+      "path": "PrMgrCfg.json",
+      "sha256": "eb324d5dfc54603ff461157de2b952a8a5d4aacafd3e3bf3bb6867f3d59b8edf",
+      "bytes": 15390,
+      "role": "runtime"
+    },
+    {
+      "path": "dist_rel/BootDetect.pyd",
+      "sha256": "bd4ba05f630893c82df9f276f19adba86a395180a04f2cad5556a97f9755f828",
+      "bytes": 347136,
+      "role": "runtime"
+    },
+    {
+      "path": "dist_rel/ConfigPara.pyd",
+      "sha256": "bff76d5aa83e94b517d5e6bcd5427a8538cb5f92ce18244743f1df4147354605",
+      "bytes": 2061824,
+      "role": "runtime"
+    },
+    {
+      "path": "dist_rel/ConstInc.pyd",
+      "sha256": "5e7924d5877e098fbf1e5d5657c74290e2c3d7605b393e74060772fc9e5b1319",
+      "bytes": 72704,
+      "role": "runtime"
+    },
+    {
+      "path": "dist_rel/Download.pyd",
+      "sha256": "8fae70c50ff64d326ddfadc927b1f7a7c645727fda0b9cba0f227f3d913062f5",
+      "bytes": 678400,
+      "role": "runtime"
+    },
+    {
+      "path": "dist_rel/EFuseCommand.pyd",
+      "sha256": "05a69f9108d4a0e2652084bc6ee29e19f112b8302090b4bf37385e4db946f9fb",
+      "bytes": 258048,
+      "role": "runtime"
+    },
+    {
+      "path": "dist_rel/EFuseModule.pyd",
+      "sha256": "f0d6537bb6028baed0a6d2bc6a4a7a39f98c9d4aca7cda56deabc02405718d67",
+      "bytes": 294912,
+      "role": "runtime"
+    },
+    {
+      "path": "dist_rel/EFuseTool/EFuseGen.pyd",
+      "sha256": "c2b2c411d978bad99e2faa7274fbcae871c46e4395703c32ac87d05260610080",
+      "bytes": 394752,
+      "role": "runtime"
+    },
+    {
+      "path": "dist_rel/EccPkg.pyd",
+      "sha256": "924685c606751bee06689752a0980784e51510dac1f10a36098fa94294a70553",
+      "bytes": 378368,
+      "role": "runtime"
+    },
+    {
+      "path": "dist_rel/ExtMsgIf.pyd",
+      "sha256": "5d34e8a8b0f2748a7eea20c4b5ee12827132e4ad7af6f752b59b21257a47b6e5",
+      "bytes": 82944,
+      "role": "runtime"
+    },
+    {
+      "path": "dist_rel/FlashSys.pyd",
+      "sha256": "1edc73b432dcdb3c4c3b219c0b09adc4be61303a1caf97f4189c58c666e12a9d",
+      "bytes": 2641920,
+      "role": "runtime"
+    },
+    {
+      "path": "dist_rel/GeneralPatchPkg.pyd",
+      "sha256": "cd1be5bab0fb6c5d151c691389916fed47cb23140a8b8283baaff88ef7c35e8e",
+      "bytes": 145408,
+      "role": "runtime"
+    },
+    {
+      "path": "dist_rel/Image.pyd",
+      "sha256": "dbd13521d898bf1af71fd4bf9b3bc254c090d0289d9ff9ae3821d96a497ae626",
+      "bytes": 627712,
+      "role": "runtime"
+    },
+    {
+      "path": "dist_rel/LPCCommand.pyd",
+      "sha256": "322fc533172bb47ddcc95ff40a9a1a55fa0824c90410d4a8b5d49c860bd4ffde",
+      "bytes": 947200,
+      "role": "runtime"
+    },
+    {
+      "path": "dist_rel/LogWrap.pyd",
+      "sha256": "8742e6ca869909a3f9d130b3e9976effb44cae982748d430bca1d45419b4400f",
+      "bytes": 115200,
+      "role": "runtime"
+    },
+    {
+      "path": "dist_rel/PRFrame.pyd",
+      "sha256": "03a4e5bcccb03a4b6e302af98b982a737d8cfcaa67abbda7cad6a15abfda8b34",
+      "bytes": 216064,
+      "role": "runtime"
+    },
+    {
+      "path": "dist_rel/PkgRgMdCmn.pyd",
+      "sha256": "9784dcdb180f65b2b12408f1f9dee8eae86ef1cfd3b8a731b02419d1bcc1cc14",
+      "bytes": 175104,
+      "role": "runtime"
+    },
+    {
+      "path": "dist_rel/PkgVerCtrl.pyd",
+      "sha256": "480cc26a3035840a24d96a520d1b6671a0c83942b1bf0eddc4c8e71fe66e97ed",
+      "bytes": 1393152,
+      "role": "runtime"
+    },
+    {
+      "path": "dist_rel/StorageLib.pyd",
+      "sha256": "caf7874c5e509f2d09090af1860229ae19e49c74425addf0bc7d4fca47e3129e",
+      "bytes": 68096,
+      "role": "runtime"
+    },
+    {
+      "path": "fcelf.exe",
+      "sha256": "3e9b745f02d4b0c0440dd59339d4ef14259746dd89dd98eeccc4d8561201950a",
+      "bytes": 2423808,
+      "role": "runtime"
+    },
+    {
+      "path": "logging.conf",
+      "sha256": "f2b64d590cd77e6b19261163c69e24c2b5ddccb62fc2d1bafca5f20454ddedd0",
+      "bytes": 570,
+      "role": "runtime"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/common_data/agentboot_uart/agentboot.bin",
+      "sha256": "bc6209dd4f9bc1ccfaf92d846edb9c56dd25202d5afdf829cd812ba4ab5d2dad",
+      "bytes": 40596,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/common_data/agentboot_usb/agentboot.bin",
+      "sha256": "fb300211d410f2733288c1a15e6f49f4be7de8ed63c980fb1545253fad5bdb33",
+      "bytes": 38172,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/ec718h/base_config_files/config_ec718h_prd_uart.baseini",
+      "sha256": "107ca73751f69f408bad39440d1b2d2b544d54fd567b97464e2be80122729ec2",
+      "bytes": 1025,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/ec718h/base_config_files/config_ec718h_prd_usb.baseini",
+      "sha256": "742192e26fea057d7ed82fb523806fad4c85f21bd2841b9bcc8a795bd2bbeab9",
+      "bytes": 923,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/ec718h/format/format_ec718h.json",
+      "sha256": "83a03f5a8874aa1f5d2f41fe1e567dbbebc51a971eb8d0e7fbf9d817bc26127d",
+      "bytes": 953,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/ec718h/layout_718h_rev1601_2023-04-21_102933.png",
+      "sha256": "f834c2f4e7d1e4ae0f38f17fa4c41e97cce8d8489cad0759637eb1940dd095c9",
+      "bytes": 160020,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/ec718h/rfCaliTb/MergeRfTable.bin",
+      "sha256": "c2153c5abb70628492bfcae603b00a3c28170849334116183f529bc7314406cb",
+      "bytes": 102400,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/ec718p/718p_rev1601_2023-04-21_110456.png",
+      "sha256": "19f69a70b79b0dfb094a57ad780c18140ab55a09d3fb85e372e5e8c2860e31e0",
+      "bytes": 113912,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/ec718p/base_config_files/config_ec718p_prd_uart.baseini",
+      "sha256": "81ed1d0efe0205ec6300362220bec8b6f508a7e7ed9d0e5301d04cd3c9d94c06",
+      "bytes": 1003,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/ec718p/base_config_files/config_ec718p_prd_usb.baseini",
+      "sha256": "dab5454ec49f8edc698eb2ac8084356cc4cb1f43c6f758f17780bdd415366948",
+      "bytes": 912,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/ec718p/format/format_ec718p.json",
+      "sha256": "8f7635f22311a60090c98e69d8544282280acf07ff2f5afb9b62e11b7365747c",
+      "bytes": 834,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/ec718s/718s_rev1601_2023-04-21_111045.png",
+      "sha256": "e53823707b95b8115d625fb62a5e280c93de04c98faa3bc71f35ae483f168eed",
+      "bytes": 95151,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/ec718s/base_config_files/config_ec718s_prd_uart.baseini",
+      "sha256": "50d65d37db5509e1bc95edb3ca3620fabad298796b0d0ed8cc1892eb6c5b9739",
+      "bytes": 985,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/ec718s/base_config_files/config_ec718s_prd_usb.baseini",
+      "sha256": "eeb3f7aaf9fa2feb2087699040e289f1f5f03e2ec9c5dc5e20c2f72c785f7715",
+      "bytes": 883,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/ec718s/format/format_ec718s.json",
+      "sha256": "b7f3fd3b1640af45839f29697eb98e5d34a384a47e700aa3339456876b0d7f4c",
+      "bytes": 836,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/ec718s/rfCaliTb/MergeRfTable.bin",
+      "sha256": "79155ea9d04d0c5501684318200a39823eb2ca56d6a70315afe9df444490f681",
+      "bytes": 49152,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/ec718s_trunk/718s_trunk_rev13980\u2014\u20142023-04-24_173313.png",
+      "sha256": "7b4522f71cda87734c86019551563abe0f13ee67306fbe494accd89bde767ffd",
+      "bytes": 112805,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/ec718s_trunk/base_config_files/config_ec718s_prd_uart.baseini",
+      "sha256": "3e4f9ea5bacfa839f07c0804796cb896ef1778dc48695186186875064d323c8a",
+      "bytes": 1003,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/ec718s_trunk/base_config_files/config_ec718s_prd_usb.baseini",
+      "sha256": "f981daa32aee4e6b67607ecd92074a41aab73195ce4de837452d6940aaa7284c",
+      "bytes": 901,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/ec718s_trunk/format/format_ec718s.json",
+      "sha256": "827cf46d67c5c36ad6bc8e5820f1295fb5a66506dbcf7995716a03a5aea363da",
+      "bytes": 836,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/20230420_rev1601_update/ec718_products/ec718s_trunk/rfCaliTb/MergeRfTable.bin",
+      "sha256": "79155ea9d04d0c5501684318200a39823eb2ca56d6a70315afe9df444490f681",
+      "bytes": 49152,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec217_products/common_data/agentboot_uart/agentboot.bin",
+      "sha256": "9532181d79833a5f8ace31af3f8ca856002538d2fa116542a83ed130098a7e9b",
+      "bytes": 40924,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec217_products/common_data/agentboot_uart/agentboot.bin_pubkey64",
+      "sha256": "d7b93fce0e96995024f2f2a083ce4cb1afd438ca8f8e8ee8767bd2bcccb0ce24",
+      "bytes": 40816,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec217_products/common_data/agentboot_uart/agentboot_fusemirror/agentboot.bin",
+      "sha256": "417862c3e15a171952521d520489eacdc1a0b4ca24947f937827b6e02307401c",
+      "bytes": 30532,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec217_products/common_data/agentboot_uart/agentboot_small_case_1_3.bin",
+      "sha256": "31d1a3594e291a138fefc11da6602919223d59bdfe3724a29b988becd1ebfb18",
+      "bytes": 1172,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec217_products/common_data/agentboot_uart/agentboot_update20221202/agentboot.bin",
+      "sha256": "ab4b12589a79ff9249e3bc748572e737e0eaf1a46a4082ea8d5af61cf3947d36",
+      "bytes": 32252,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec217_products/common_data/agentboot_uart/agentboot_update20221202/agentboot_update_record.txt",
+      "sha256": "d23a76bc7fc0cc8808f3eb84c25b1f082a66f412c77d640c6ad936ea6d0f69a6",
+      "bytes": 41,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec217_products/common_data/agentboot_usb/ag_for_simrom/agentboot.bin",
+      "sha256": "9dd11a6b6e51911a00b848bd510ee099a78d2d8b22c1770e19f47d4091e54c14",
+      "bytes": 38280,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec217_products/common_data/agentboot_usb/agentboot.bin",
+      "sha256": "c9a84e97a9efac4d4dad37cb702ccb0892af94f93cd79d260f977ee793bc8892",
+      "bytes": 38276,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec217_products/common_data/agentboot_usb/agentboot.bin_404000_dldenh",
+      "sha256": "9700ccb2915401218e7645c665eaef518210d8f0fce8865bd21ca54d4643ed5d",
+      "bytes": 30836,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec217_products/common_data/agentboot_usb/agentboot.bin_619_mpwasic",
+      "sha256": "5e7d18cfdf72cef76dc13c57b186eb4338fb2d07d2c236cb7d33575194ed9a7a",
+      "bytes": 30832,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec217_products/common_data/agentboot_usb/agentboot.bin_fpga619_tested",
+      "sha256": "e9ed4de5cf07c1a4b9bc302604276affb0170e4104ff41cd647ab94f1ed2f4a4",
+      "bytes": 30532,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec217_products/common_data/agentboot_usb/agentboot.bin_rev55",
+      "sha256": "edc6bffd01b121054bcb43d565d0cb0f5276aa6920af676f1478e9570da3ce35",
+      "bytes": 30536,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec217_products/common_data/agentboot_usb/agentboot.bin_rev60",
+      "sha256": "52741fc151c798d9e9a4235d295215e5809ce56865625df0af19008631b51bad",
+      "bytes": 30532,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec217_products/common_data/agentboot_usb/agentboot.bin_rev63",
+      "sha256": "e9ed4de5cf07c1a4b9bc302604276affb0170e4104ff41cd647ab94f1ed2f4a4",
+      "bytes": 30532,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec217_products/common_data/agentboot_usb/agentboot_large.bin",
+      "sha256": "6ddac43a0fc2a13a9fb8170c49dd838a133bd67d0cb2eb51ac267741bc282840",
+      "bytes": 65758,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec217_products/common_data/agentboot_usb/agentboot_rev135.bin",
+      "sha256": "50ac32a31d6d230eaf86a13653566ff50abb57ca36d96916d29fff545d8e287d",
+      "bytes": 30832,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec217_products/ec217/base_config_files/config_ec217_prd_uart.baseini",
+      "sha256": "29c732254bb8858d13834b9fb96da1ce4f7646673be1b10eadfd063a81b75abd",
+      "bytes": 999,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec217_products/ec217/base_config_files/config_ec217_prd_usb.baseini",
+      "sha256": "31930313d30277f818f4198af00b0c05af6e3f276469970a15b319b876f4e689",
+      "bytes": 954,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec217_products/ec217/format/format_ec217.json",
+      "sha256": "c6146fe3587f7b04579c41c20bc20c78efaf3f1f31f80d862b29c81df39e9018",
+      "bytes": 854,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec618_products/618_legacy/base_config_files/config_ec618_legacy_pkg_uart.baseini",
+      "sha256": "7750549aeaff4f8dab1799ca4312cee47ae197b45cd44182a0dbc0d29443521d",
+      "bytes": 1452,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec618_products/618_legacy/base_config_files/config_ec618_legacy_pkg_usb.baseini",
+      "sha256": "1ef001a607ecbba39c5f03f6c736c942e10863fb167409c2d8b606726a01bafb",
+      "bytes": 1440,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec618_products/618_legacy/format/format_ec618_legacy.json",
+      "sha256": "f585c7d0a718a37ebcc9e90af03ee6bff47219236ff1adfde8eaac7f609320c7",
+      "bytes": 848,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec618_products/618_legacy/rfCaliTb/MergeRfTable.bin",
+      "sha256": "6d88e4edb5f64d70512a9cf6400727b20df1209df579a3abd430d2b49953c57d",
+      "bytes": 102400,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec618_products/common_data/agentboot_uart/agentboot.bin",
+      "sha256": "a29685f4fc31f0eb626c5ea195612850b10841599ad90f5a1af6a898bc7a9044",
+      "bytes": 47780,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec618_products/common_data/agentboot_uart/agentboot.bin_NONBL2",
+      "sha256": "ddf2b7a8c53d8432d4e3f89cfa47acca2f712552c0b43559045397100507e3b6",
+      "bytes": 43932,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec618_products/common_data/agentboot_usb/agentboot.bin",
+      "sha256": "767fa559aeb25080bd325c5dcfe72f4af5b573c258a307c9605708a6bffa8e32",
+      "bytes": 48328,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec618_products/common_data/agentboot_usb/agentboot.bin_NONBL2",
+      "sha256": "8dd2697600d61510f0c788de83daef7b3ce2c1b49c1dad7348e7719c0104455e",
+      "bytes": 44712,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec618_products/ec618_custom_test/base_config_files/config_ec618_custom_test_pkg_uart.baseini",
+      "sha256": "a8981563cb4f7de8c1aa7f2f6995c075532a4659d85b41dc05db6a88e3b3e7b5",
+      "bytes": 1560,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec618_products/ec618_custom_test/base_config_files/config_ec618_custom_test_pkg_usb.baseini",
+      "sha256": "4ebc3fe80ef2d37b0b11208b932f69906c4f55f49249a7cc309b9699ec57131b",
+      "bytes": 1555,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec618_products/ec618_custom_test/format/format_ec618_custom_test_all.json",
+      "sha256": "7ca9e6687c081827bbf751484f1d438767d8428f27596deef381c0b57e6ffa52",
+      "bytes": 733,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec618_products/ec618_custom_test/format/format_ec618_custom_test_upgrade.json",
+      "sha256": "f585c7d0a718a37ebcc9e90af03ee6bff47219236ff1adfde8eaac7f609320c7",
+      "bytes": 848,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec618_products/ec618_custom_test/rfCaliTb/MergeRfTable.bin",
+      "sha256": "6d88e4edb5f64d70512a9cf6400727b20df1209df579a3abd430d2b49953c57d",
+      "bytes": 102400,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec716_products/common_data/agentboot_uart/agentboot.bin",
+      "sha256": "021cb45046f7afa923814b7fe62f23db4c94b76b3d0ff9935246aca6adc028f1",
+      "bytes": 46268,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec716_products/common_data/agentboot_uart/agentboot_26M.bin",
+      "sha256": "15e3b4012ca06b3c34f5f4fc398f0a590f90643ea4918c14ebc40819cf04345f",
+      "bytes": 33276,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec716_products/common_data/agentboot_usb/agentboot.bin",
+      "sha256": "fd56976bd250d199c438d859a9310dc69b3b42fbc12535c235e0ba82c89454c6",
+      "bytes": 45388,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec716_products/ec716e/base_config_files/config_ec716e_prd_uart.baseini",
+      "sha256": "a685639cc32d4ee3832bb48b03324ccaeabd90a7e447440378485ea133e3d97e",
+      "bytes": 1102,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec716_products/ec716e/base_config_files/config_ec716e_prd_usb.baseini",
+      "sha256": "49e52f9630c20888049df84b5411e9bebd5e3658822d207771d6960defdb74f2",
+      "bytes": 1092,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec716_products/ec716e/format/format_ec716e.json",
+      "sha256": "5b7ba50160bb78ce8983698d2dfc06ffc3127778060e9d900472afd77a31d413",
+      "bytes": 834,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec716_products/ec716s/base_config_files/config_ec716s_prd_uart.baseini",
+      "sha256": "97c88c410ad97f38b9e56a8c43c5ad0422e6462152876b0704d4edb74874567d",
+      "bytes": 1084,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec716_products/ec716s/base_config_files/config_ec716s_prd_usb.baseini",
+      "sha256": "d16e9b72bffe7006db49a06ad82e657fea590d04731e7c115db35b0375ad4d4f",
+      "bytes": 1068,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec716_products/ec716s/format/format_ec716s.json",
+      "sha256": "7e208191c332e8b48faa7b6d73135405425a68bf81e7f5b69d2dade2a6108a68",
+      "bytes": 836,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718_products/common_data/agentboot_uart/agentboot.bin",
+      "sha256": "0bedd216b2db6cd487f53756889809af4bbcb77355a3bd87729c546bef3a8a94",
+      "bytes": 45128,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718_products/common_data/agentboot_usb/agentboot.bin",
+      "sha256": "13670104b3b08d61ef3f400d9a00f142e9e8b32186d7b502210e8139025ca0ca",
+      "bytes": 45944,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718_products/ec718h/base_config_files/config_ec718h_prd_uart.baseini",
+      "sha256": "107ca73751f69f408bad39440d1b2d2b544d54fd567b97464e2be80122729ec2",
+      "bytes": 1025,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718_products/ec718h/base_config_files/config_ec718h_prd_usb.baseini",
+      "sha256": "f03890cce7130dbfe3da1af944a0f523f775350b2a902ac2286542c0928453b8",
+      "bytes": 1006,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718_products/ec718h/format/format_ec718h.json",
+      "sha256": "993dff53484aa7e6f997b363495599614b6d6310f602257092cac2b1dedf317d",
+      "bytes": 953,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718_products/ec718h/rfCaliTb/MergeRfTable.bin",
+      "sha256": "c2153c5abb70628492bfcae603b00a3c28170849334116183f529bc7314406cb",
+      "bytes": 102400,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718_products/ec718p/base_config_files/config_ec718p_prd_uart.baseini",
+      "sha256": "81ed1d0efe0205ec6300362220bec8b6f508a7e7ed9d0e5301d04cd3c9d94c06",
+      "bytes": 1003,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718_products/ec718p/base_config_files/config_ec718p_prd_usb.baseini",
+      "sha256": "8798924d7000b3f066e42b948e16895512c9efa205b15c1b604b7495e1f2f3d1",
+      "bytes": 995,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718_products/ec718p/format/format_ec718p.json",
+      "sha256": "5b7ba50160bb78ce8983698d2dfc06ffc3127778060e9d900472afd77a31d413",
+      "bytes": 834,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718_products/ec718s/base_config_files/config_ec718s_prd_uart.baseini",
+      "sha256": "3e4f9ea5bacfa839f07c0804796cb896ef1778dc48695186186875064d323c8a",
+      "bytes": 1003,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718_products/ec718s/base_config_files/config_ec718s_prd_usb.baseini",
+      "sha256": "65c7a7499a9d0dd56fa4d039c2f3794345252565a7c17985e410b46525e315fd",
+      "bytes": 1056,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718_products/ec718s/format/format_ec718s.json",
+      "sha256": "7e208191c332e8b48faa7b6d73135405425a68bf81e7f5b69d2dade2a6108a68",
+      "bytes": 836,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718_products/ec718s/rfCaliTb/MergeRfTable.bin",
+      "sha256": "79155ea9d04d0c5501684318200a39823eb2ca56d6a70315afe9df444490f681",
+      "bytes": 49152,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718_products/ec718u/base_config_files/config_ec718u_prd_uart.baseini",
+      "sha256": "32a37acad9f5bdb9fe09440ade3173eb81bf1ccf1b81775e648a7454dfa5080a",
+      "bytes": 1003,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718_products/ec718u/base_config_files/config_ec718u_prd_usb.baseini",
+      "sha256": "aabbfcfa3cefdbf7fa245b5fe1e60a543bc817d7fa69f75c0829a45f5b34edbb",
+      "bytes": 901,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718_products/ec718u/format/format_ec718u.json",
+      "sha256": "2bc6c007f6839dfdb108b0e0c2dbf0f9e4b0ad2e45938fd26bb93ff7283a0f3c",
+      "bytes": 840,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718_products/ec718u/rfCaliTb/MergeRfTable.bin",
+      "sha256": "c2153c5abb70628492bfcae603b00a3c28170849334116183f529bc7314406cb",
+      "bytes": 102400,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/common_data/agentboot_uart/agentboot.bin",
+      "sha256": "1e22eb05faa22a33cbc24bfb75a25b650583856b62798d39b90ed378e11e90ae",
+      "bytes": 48364,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/common_data/agentboot_uart/agentboot.bin_ext_ef_16m",
+      "sha256": "40bd8b5fc50f291da0a23605e50f46af3237bc8f52ec98353fe53221fd402f34",
+      "bytes": 48148,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/common_data/agentboot_uart/agentboot.bin_trim_always",
+      "sha256": "5dc97560358c6c91fa137dda9ff646fa08f9111a9747ee0ca316376a7ff6ca9e",
+      "bytes": 43200,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/common_data/agentboot_uart/agentboot.bin_trim_when_need",
+      "sha256": "6568d50ca104f407fc75c105c3cfe683624ce2469d1ce7dcc2fd3b50259997ea",
+      "bytes": 43108,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/common_data/agentboot_usb/agentboot.bin",
+      "sha256": "0db9e8f3462140c7c368723aa144b976ac033ae45fc6d37db5d959b1c9238019",
+      "bytes": 50788,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/common_data/agentboot_usb/agentboot.bin__trim_always",
+      "sha256": "f059104ca647634df113bb425d0964d65fd750def57e858cf50f390c886a4cce",
+      "bytes": 44572,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/common_data/agentboot_usb/agentboot.bin_ext_ef_16m",
+      "sha256": "045bd0c74a030143230f07484e4711600005b992e3b0776be042e42d141a38e5",
+      "bytes": 50032,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/common_data/agentboot_usb/agentboot.bin_trim_when_need",
+      "sha256": "4919dd75dc8c222e04ff37e94f9a52f09c09ed8e93869824242dbd79299954bc",
+      "bytes": 44476,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/ec718hm/base_config_files/config_ec718hm_prd_uart.baseini",
+      "sha256": "e3e87b90da207e1faa342d171c17f0b4fd8b481bca332d7754be8eaea0f063ca",
+      "bytes": 1065,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/ec718hm/base_config_files/config_ec718hm_prd_usb.baseini",
+      "sha256": "e39b9b0d938921cffa7be97945132c29cf1e1ff3b9e2ef5f8c1b49422ba4871c",
+      "bytes": 1255,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/ec718hm/format/format_ec718hm.json",
+      "sha256": "2bc6c007f6839dfdb108b0e0c2dbf0f9e4b0ad2e45938fd26bb93ff7283a0f3c",
+      "bytes": 840,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/ec718pm/base_config_files/config_ec718pm_prd_uart.baseini",
+      "sha256": "dd64ea912920403aaa51c39dc8f5d20aaa65b703b9a8cb6bb12ca2550537702a",
+      "bytes": 1066,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/ec718pm/base_config_files/config_ec718pm_prd_usb.baseini",
+      "sha256": "96269cfe5ea4503f17ff28d62899837c63a81a8db8a71e1e17cce7294667a9b4",
+      "bytes": 1251,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/ec718pm/format/format_ec718pm.json",
+      "sha256": "de19d66fac5a7ed1dc98d9f5d276375af2bb4ed13e36664605b58e4018c6f160",
+      "bytes": 834,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/ec718sm/base_config_files/config_ec718sm_prd_uart.baseini",
+      "sha256": "b9d8c59ddb4f497c0b9f34d8e8e0624d9087d83c1051f1acdfca34571653c1dd",
+      "bytes": 1066,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/ec718sm/base_config_files/config_ec718sm_prd_usb.baseini",
+      "sha256": "09cdfc01ef31c5537c3f9bfe9354659c16d56cd3756f8bda4884291d8389ac9f",
+      "bytes": 1328,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/ec718sm/format/format_ec718sm.json",
+      "sha256": "7e208191c332e8b48faa7b6d73135405425a68bf81e7f5b69d2dade2a6108a68",
+      "bytes": 836,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/ec718um/base_config_files/config_ec718um_prd_uart.baseini",
+      "sha256": "e3e87b90da207e1faa342d171c17f0b4fd8b481bca332d7754be8eaea0f063ca",
+      "bytes": 1065,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/ec718um/base_config_files/config_ec718um_prd_usb.baseini",
+      "sha256": "b5883dbba2e769cfc3270cb9f7524a2b71d8adbd51eb6114bc0a48d6ef8ab8ce",
+      "bytes": 1248,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/ec718um/format/format_ec718um.json",
+      "sha256": "2bc6c007f6839dfdb108b0e0c2dbf0f9e4b0ad2e45938fd26bb93ff7283a0f3c",
+      "bytes": 840,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/glo718pm/base_config_files/config_g718pm_prd_uart.baseini",
+      "sha256": "dcdcc934fee03169a42c36554ae9a971b40d1b5f5b286d36e2d25e197ba98ca4",
+      "bytes": 1065,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/glo718pm/base_config_files/config_g718pm_prd_usb.baseini",
+      "sha256": "7f4df1adb5cf5a886114571415cecabb77996d8d1a27611bfc402b26435e2468",
+      "bytes": 1250,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec718m_products/glo718pm/format/format_g718pm.json",
+      "sha256": "6d497c366f73e3f8a07f757877cc75c6f9335d521d665fe97d1e9b662bf4b3df",
+      "bytes": 836,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec800_products/common_data/agentboot_uart/agentboot.bin",
+      "sha256": "be6c76ae315ef63cbaa862828e3f7867693f7c5803c8472b48e66b4dd177149e",
+      "bytes": 42860,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec800_products/common_data/agentboot_usb/agentboot.bin",
+      "sha256": "7632704972f514794b953e08699fab1bdbb739a8881e5dffd3f3410d72da123c",
+      "bytes": 43948,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec800_products/ec800le/base_config_files/config_ec800_prd_uart.baseini",
+      "sha256": "467d6b59e24ff4408de5a578bee8904b151601939279f51319a50422f8ccd34d",
+      "bytes": 1017,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec800_products/ec800le/base_config_files/config_ec800_prd_usb.baseini",
+      "sha256": "b1a550025f4d7dc2559dbf7286d3d0e34f0b593ce06cb59f7ee05c61d5eb08ad",
+      "bytes": 1207,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec800_products/ec800le/format/format_ec800.json",
+      "sha256": "27534c7293188f67b30db0f47aa98303d166cd8e5fc6e875d4afb5d050d0c676",
+      "bytes": 718,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec800_products/ec800lp/base_config_files/config_ec800_prd_uart.baseini",
+      "sha256": "467d6b59e24ff4408de5a578bee8904b151601939279f51319a50422f8ccd34d",
+      "bytes": 1017,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec800_products/ec800lp/base_config_files/config_ec800_prd_usb.baseini",
+      "sha256": "b1a550025f4d7dc2559dbf7286d3d0e34f0b593ce06cb59f7ee05c61d5eb08ad",
+      "bytes": 1207,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec800_products/ec800lp/format/format_ec800.json",
+      "sha256": "27534c7293188f67b30db0f47aa98303d166cd8e5fc6e875d4afb5d050d0c676",
+      "bytes": 718,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec800_products/ec800ls/base_config_files/config_ec800_prd_uart.baseini",
+      "sha256": "5ffa8cbee2511a9a3ed7e20b6f0b37b4a9aa9cca537fb93cf4c54ad580180262",
+      "bytes": 1017,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec800_products/ec800ls/base_config_files/config_ec800_prd_usb.baseini",
+      "sha256": "cf89b2b167051259a3ce19cd8b5a1e16791f9e923217284cdb3268bd21cf076b",
+      "bytes": 1207,
+      "role": "vendor_product_resource"
+    },
+    {
+      "path": "product_sets/ec800_products/ec800ls/format/format_ec800.json",
+      "sha256": "4c475c36177d2015c9193686bdc952b82e415e8bb98a2cddf349483182ba87da",
+      "bytes": 840,
+      "role": "vendor_product_resource"
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "scope": "EC718PM Lite app-only, NT26F6D0/F6D_D Release_V0107, existing matching filesystem.",
+  "target": {
+    "modem": "NT26F6D0",
+    "modempkg": "F6D_D",
+    "productname": "EC718PM_PRD"
+  },
+  "sdk": {
+    "distribution": "Lierda CAT1.bis OpenCPU",
+    "ref": "Release_V0107",
+    "version": "1.7.0",
+    "commit": "59f1250c4b8caad4bbf4f74167b7b39c79097f8c"
+  },
+  "partition_sha256": "46fc1621b27083bd805856485d26078ba6edb3e8d23484124b6f70b7e5e5e155",
+  "application": {
+    "physical_address": "0x002A6000",
+    "lna_address": "0x00AA6000",
+    "capacity": "0x000CB000"
+  },
+  "expected_images": [
+    {
+      "address": "0x00803000",
+      "capacity": "0x00016000",
+      "sha256": "f9793d31c60b687f3190d86317ad5fac81c1153e96dd9314360911ded9e1c648",
+      "role": "bootloader"
+    },
+    {
+      "address": "0x008BE000",
+      "capacity": "0x001D0000",
+      "sha256": "915ad4beab9042c1e8d22cf3f1db06f185d060b14dbe0f564e81586d454af265",
+      "role": "AP"
+    },
+    {
+      "address": "0x0081E000",
+      "capacity": "0x000A0000",
+      "sha256": "c46d3797baed7fe01d70be77c16b0af79ee94a958fb815a3e8150b0864eca6d5",
+      "role": "CP"
+    },
+    {
+      "address": "0x00AA6000",
+      "capacity": "0x000CB000",
+      "role": "application; SHA256 comes from the current requested firmware"
+    }
+  ],
+  "user_data": {
+    "fs_physical_start": "0x00371000",
+    "application_erase_end_exclusive": "0x00371000",
+    "fs_bytes": "0x00073000"
+  },
+  "evidence": "references/01-hardware-sdk.md and references/06-windows-portable-flash.md"
+}

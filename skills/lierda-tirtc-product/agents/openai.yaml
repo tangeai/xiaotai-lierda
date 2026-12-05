@@ -1,0 +1,6 @@
+interface:
+  display_name: "利尔达 TiRTC 产品接入与验收"
+  short_description: "按原理图接入 TiRTC，支持 PM Lite／Pro 和 HM Pro 应用烧录与诊断"
+  default_prompt: "使用 $lierda-tirtc-product，先核对我的板卡和目标，列出本次缺少的资料，再从授权参考源码中查找适用实现并验证。"
+policy:
+  allow_implicit_invocation: true

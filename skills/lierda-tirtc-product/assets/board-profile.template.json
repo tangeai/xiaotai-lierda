@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "board_id": null,
+  "board_revision": null,
+  "project_root": null,
+  "reference_source": {"local_directory": null, "revision": null, "product_subdirectory": null},
+  "evidence": {
+    "schematic_path": null,
+    "schematic_sha256": null,
+    "bom_path": null,
+    "pcb_revision": null,
+    "physical_wiring_changes": [],
+    "unknowns": []
+  },
+  "target": {
+    "modem": null,
+    "chip": null,
+    "modempkg": null,
+    "variant": null,
+    "internal_flash_bytes": null,
+    "psram_bytes": null,
+    "application_flash_bytes": null,
+    "application_ram_bytes": null,
+    "partition_evidence": null
+  },
+  "sdk": {
+    "repo_url": null,
+    "ref": null,
+    "commit": null,
+    "root": null,
+    "version": null,
+    "base_artifacts": []
+  },
+  "tirtc": {
+    "supplier_archive": null,
+    "archive_sha256": null,
+    "api_version": null,
+    "transport_version": null,
+    "library_sha256": null
+  },
+  "hardware": {
+    "power": {"input_voltage_v": null, "logic_voltage_v": null, "battery": null, "measurement_evidence": null},
+    "audio": {"codec": null, "control_bus": null, "data_bus": null, "clock_master": null, "pa_enable": null, "mic_source": null, "aec_reference": null},
+    "display": {"present": null, "controller": null, "native_width": null, "native_height": null, "orientation": null, "bus": null, "pixel_format": null, "touch_controller": null},
+    "camera": {"present": null, "sensor": null, "bus": null, "validated_modes": []},
+    "external_flash": {"present": null, "part": null, "bytes": null, "layout": null},
+    "pinmap": []
+  },
+  "product": {
+    "requested_features": [],
+    "confirmed_features": [],
+    "unsupported_features": [],
+    "ui_class": null,
+    "service_discovery_base": null,
+    "environment": null,
+    "acceptance_file": null,
+    "test_automation": {
+      "firmware_sha256": null,
+      "available_fixtures": [],
+      "automatic_cases": {},
+      "rounds": {},
+      "latency_limits_ms": {},
+      "extra_cases": {}
+    }
+  },
+  "serial": {"baud": 115200, "ports": [], "device_identity_evidence": null},
+  "artifacts": [],
+  "build": {"cwd": null, "argv": [], "timeout_s": 900, "success_regex": null},
+  "flash": {
+    "cwd": null,
+    "argv": [],
+    "timeout_s": 120,
+    "success_regex": null,
+    "mode": null,
+    "port": null,
+    "target_identity": null,
+    "identity_evidence": null,
+    "package_path": null,
+    "package_sha256": null,
+    "tool_path": null,
+    "tool_sha256": null,
+    "tool_help_evidence": null,
+    "erases_user_data": null,
+    "expected_images": [],
+    "application": {
+      "physical_address": null,
+      "lna_address": null,
+      "capacity": null
+    }
+  }
+}

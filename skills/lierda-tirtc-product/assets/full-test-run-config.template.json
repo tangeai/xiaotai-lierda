@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "plan_sha256": null,
+  "board_id": null,
+  "environment": null,
+  "firmware_sha256": null,
+  "target_identity": null,
+  "adapters": {}
+}
