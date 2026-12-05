@@ -30,6 +30,13 @@
 
 **[进入 HM Pro：看功能、准备硬件、下载固件并上手 →](examples/NT26FxDx_OpenKit/TiRTC-EC718HM-Pro/README.md)**
 
+## 利尔达 TiRTC 接入与调试技能
+
+如果你在适配自有原理图、接入 AI 或通话，或需要定位板上问题，可从本仓库安装 `$lierda-tirtc-product`。将 `skills/lierda-tirtc-product` 整个目录复制到 Agent 的技能目录，再在你的固件工程中调用。[安装步骤与使用示例](skills/lierda-tirtc-product/README.md)
+
+- **新板接入**　按实物核对引脚、SDK、底包和外设，选择适合的参考工程，逐项实现联网、绑定、AI、通话和对讲。[硬件与业务接入](skills/lierda-tirtc-product/references/02-tirtc-ui.md)
+- **已有板调试**　PM Lite、PM Pro 和 HM Pro 可按各自分区检查固件、升级应用区、读回校验并采集串口；PM Pro 外置资源按对应安装流程处理。[PM 烧录与日志](skills/lierda-tirtc-product/references/12-pm-device-workflow.md) · [HM 烧录与日志](skills/lierda-tirtc-product/references/11-f9-device-workflow.md)
+
 ## 编译与下载
 
 三款产品共用一份利尔达 OpenKit SDK 1.7.0 和工具链。Lite 和 PM Pro 沿用原有 `F6D_D`，HM Pro 选择 SDK 自带的 `F9D_D`。准备 HM Pro 应用时，脚本下载并校验其 TiRTC 2.5.0 mini 配套包。 [HM Pro 构建说明](examples/NT26FxDx_OpenKit/TiRTC-EC718HM-Pro/docs/构建与固件.md)
@@ -90,10 +97,6 @@ cd ../CAT1.bis_OpenCPU-sdk
 HM Pro 固件命名为 `YYYY_MM_DD_HH_MM_SS_hm_pro.binpkg`，同目录的 `SHA256SUMS.txt` 对应发布包。使用原厂工具前先检查目标设备的底包和分区。 [HM Pro 固件与烧录](examples/NT26FxDx_OpenKit/firmware/hm-pro/README.md)
 
 自行编译的合并包使用本次生成的 `SHA256SUMS.txt` 校验。独立应用包和资源安装包可用 `Get-FileHash -Algorithm SHA256` 记录摘要；应用仓库中的清单对应其预编译文件。打包元数据和编译路径可能使新固件的整包哈希与历史发布包不同。
-
-## 利尔达 TiRTC 接入与调试技能
-
-使用 `$lierda-tirtc-product`，可从客户原理图出发选择 OpenKit 板型和参考实现，完成 TiRTC 接入、构建、应用区更新、串口诊断和功能验收。覆盖 EC718PM Lite、PM Pro 和 HM Pro 的配套流程。[安装与使用](skills/lierda-tirtc-product/README.md)
 
 ## 从使用到开发
 
