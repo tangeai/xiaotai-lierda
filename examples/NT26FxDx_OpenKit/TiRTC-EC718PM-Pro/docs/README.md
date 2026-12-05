@@ -24,7 +24,7 @@
 
 ## 演示素材与维护
 
-[四段演示入口](../README.md#demo-videos) 集中放在首页，使用 GitHub 附件播放器；正文只链接到对应演示，避免复制多套素材。仓库保留原版 MP4 下载和配套封面，与当前语音操作对应的素材见下表，来源文件名、时长、尺寸和 SHA-256 见 [manifest.json](assets/videos/manifest.json)，清单同时保留历史录像的校验信息。
+[操作演示入口](../README.md#demo-videos) 集中放在首页，使用 GitHub 附件播放器；正文只链接到对应演示，避免复制多套素材。仓库保留原版 MP4 下载和配套封面，语音操作和历史演示见下表。来源文件名、时长、尺寸和 SHA-256 见 [manifest.json](assets/videos/manifest.json)。
 
 | 内容 | 文档中的文件 | 时长 | 分发大小 |
 | --- | --- | --- | --- |
@@ -32,6 +32,9 @@
 | AI 对话与字幕 | [ai-talk.mp4](assets/videos/ai-talk.mp4) | 01:53 | 7.2 MiB |
 | 通过 AI 呼叫微信（语音演示） | [ai-call-wechat.mp4](assets/videos/ai-call-wechat.mp4) | 00:37 | 2.9 MiB |
 | 多人对讲：创建、加入与房间讲话 | [group-intercom.mp4](assets/videos/group-intercom.mp4) | 01:54 | 17.2 MiB |
+| 微信来电（历史演示） | [wechat-incoming.mp4](assets/videos/wechat-incoming.mp4) | 00:39 | 10.1 MiB |
+| 微信外呼（历史演示） | [wechat-outgoing.mp4](assets/videos/wechat-outgoing.mp4) | 00:53 | 8.9 MiB |
+| 网页实时查看（历史演示） | [remote-view.mp4](assets/videos/remote-view.mp4) | 00:55 | 11.3 MiB |
 
 新增多人对讲录像来自用户提供的“多人对讲.mp4”，在 [首页对应条目](../README.md#video-group-intercom) 播放，并配合 [图文操作说明](多人对讲.md#quick-start)。录像没有固件版本标识，且含连接重试画面，不能替代指定版本的稳定性和音质验收。
 

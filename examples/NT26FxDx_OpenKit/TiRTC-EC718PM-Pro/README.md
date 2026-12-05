@@ -49,7 +49,7 @@
 
 新增 [多人对讲实机演示](#video-group-intercom)，可配合 [创建、加入与双端对讲步骤](docs/多人对讲.md#quick-start) 体验。
 
-以下 4 段录像展示绑定、AI 对话、AI 发起语音电话和多人对讲。展开条目后可下载对应的 MP4。
+点击标题展开，可在 GitHub 页面内直接播放。标为历史演示的录像展示早期固件。当前 PM Pro 提供语音通话和远程语音对讲。
 
 | 演示 | 时长 | 视频文件 |
 | --- | --- | --- |
@@ -57,6 +57,9 @@
 | AI 对话与字幕 | 01:53 | [观看演示](#video-ai-talk) · [下载 MP4 · 7.2 MiB](docs/assets/videos/ai-talk.mp4?raw=true) |
 | 通过 AI 呼叫微信（语音演示） | 00:37 | [观看演示](#video-ai-call) · [下载 MP4 · 2.9 MiB](docs/assets/videos/ai-call-wechat.mp4?raw=true) |
 | 多人对讲：创建、加入与房间讲话 | 01:54 | [观看演示](#video-group-intercom) · [下载原始 MP4 · 17.2 MiB](docs/assets/videos/group-intercom.mp4?raw=true) |
+| 微信来电（历史演示） | 00:39 | [观看演示](#video-wechat-incoming) · [下载 MP4](docs/assets/videos/wechat-incoming.mp4?raw=true) |
+| 微信外呼（历史演示） | 00:53 | [观看演示](#video-wechat-outgoing) · [下载 MP4](docs/assets/videos/wechat-outgoing.mp4?raw=true) |
+| 网页实时查看（历史演示） | 00:55 | [观看演示](#video-remote-view) · [下载 MP4](docs/assets/videos/remote-view.mp4?raw=true) |
 
 
 演示录像用于了解操作。验收以对应固件的实机效果为准。 [构建与固件](docs/构建与固件.md)
@@ -64,6 +67,8 @@
 <a id="video-binding"></a>
 <details open>
 <summary>设备绑定与基本信息查看（01:29）</summary>
+
+https://github.com/user-attachments/assets/84a06047-a134-42e2-9a36-1d112d076fc8
 
 [下载 MP4（18.4 MiB）](docs/assets/videos/binding.mp4?raw=true)
 
@@ -75,6 +80,8 @@
 <details>
 <summary>AI 对话与字幕（01:53）</summary>
 
+https://github.com/user-attachments/assets/d29194ba-3936-4187-bfc8-e1af8f0a5226
+
 [下载 MP4（7.2 MiB）](docs/assets/videos/ai-talk.mp4?raw=true)
 
 观察触屏设备的 AI 对话、字幕和语音回答。如何开始、结束及检查有字幕无声音，见 [AI 对话](docs/当前设备操作.md#ai)。
@@ -84,6 +91,8 @@
 <a id="video-ai-call"></a>
 <details>
 <summary>通过 AI 呼叫微信（语音演示）（00:37）</summary>
+
+https://github.com/user-attachments/assets/c5f3cbbb-dbe2-4596-832a-83f683bd6d1f
 
 [下载 MP4（2.9 MiB）](docs/assets/videos/ai-call-wechat.mp4?raw=true)
 
@@ -95,9 +104,41 @@
 <details>
 <summary>多人对讲：创建、加入与房间讲话（01:54）</summary>
 
+https://github.com/user-attachments/assets/1dd26c4b-1e77-4711-8ba0-cc06572ab33d
+
 [下载原始 MP4（17.2 MiB）](docs/assets/videos/group-intercom.mp4?raw=true)
 
-展示 Pro 创建、加入房间、成员列表，以及与电脑端的房间语音交互，其中包含连接重试画面。按 [多人对讲图文步骤](docs/多人对讲.md#quick-start) 操作，音质和功能检查见 [验收步骤](docs/多人对讲.md#validation)。原始录像完整保留，在线播放副本只压缩画面，原音轨不重新编码。
+展示 Pro 创建、加入房间、成员列表，以及与电脑端的房间语音交互，其中包含连接重试画面。按 [多人对讲图文步骤](docs/多人对讲.md#quick-start) 操作，音质和功能检查见 [验收步骤](docs/多人对讲.md#validation)。仓库保留原始录像。
+
+</details>
+
+<a id="video-wechat-incoming"></a>
+<details>
+<summary>微信来电（历史演示）（00:39）</summary>
+
+https://github.com/user-attachments/assets/4ad83825-5ddf-4ed9-b495-0fd8a84112a4
+
+[下载 MP4](docs/assets/videos/wechat-incoming.mp4?raw=true)
+
+</details>
+
+<a id="video-wechat-outgoing"></a>
+<details>
+<summary>微信外呼（历史演示）（00:53）</summary>
+
+https://github.com/user-attachments/assets/0f767655-715b-4cc6-a34d-c0cd15cfb280
+
+[下载 MP4](docs/assets/videos/wechat-outgoing.mp4?raw=true)
+
+</details>
+
+<a id="video-remote-view"></a>
+<details>
+<summary>网页实时查看（历史演示）（00:55）</summary>
+
+https://github.com/user-attachments/assets/c9989a6b-a2ad-4df3-bce6-667adfdf2fd0
+
+[下载 MP4](docs/assets/videos/remote-view.mp4?raw=true)
 
 </details>
 

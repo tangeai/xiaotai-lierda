@@ -25,7 +25,7 @@ Room 使用正式 CALL 服务上下文访问 `/v1/call/group/device/*`。正式�
 |---|---|
 | 芯片型号 `hardware.chip_model` | `TIRTC_DEVICE_CHIP_MODEL`，NT26F9D0 |
 | 开发板型号 `hardware.board_model` | `TIRTC_DEVICE_BOARD_MODEL` |
-| 固件版本 `firmware_version` | `TIRTC_DEVICE_APP_VERSION`，按 `x.y.z` 格式上报，当前为 `0.1.0` |
+| 固件版本 `firmware_version` | `TIRTC_DEVICE_APP_VERSION`，按 `x.y.z` 格式上报，当前为 `1.0.0` |
 
 已绑定设备在开机联网鉴权成功、媒体运行时就绪后更新 profile。应用包的版本号见 [板级配置](../boards/f9d_d/config.mk)。设备状态页的模组版本来自模组接口。[构建与固件](../docs/构建与固件.md)
 

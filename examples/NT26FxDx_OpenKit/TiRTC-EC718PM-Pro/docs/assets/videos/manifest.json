@@ -13,8 +13,8 @@
   "videos": [
     {
       "title": "设备绑定与基本信息查看",
-      "file": "assets/videos/pro/binding.mp4",
-      "poster": "assets/videos/pro/posters/binding.jpg",
+      "file": "assets/videos/binding.mp4",
+      "poster": "assets/videos/posters/binding.jpg",
       "source_filename": "设备绑定与基本信息查看.mp4",
       "source_bytes": 17447553,
       "source_sha256": "926afaeff2953c66cff87e4ced90df900def63e1536352ce1dc8b515631b0d5b",
@@ -30,17 +30,17 @@
       "audio": "copied without re-encoding",
       "poster_at_seconds": 12.0,
       "github_playback": {
-        "url": "https://github.com/user-attachments/assets/eeb510ab-61ee-40d0-9867-d9554f160cd9",
-        "bytes": 9241121,
-        "sha256": "f5abf239aa28ea43561233df084af47e6785284e464e6144db6dd3471eb839cf",
+        "url": "https://github.com/user-attachments/assets/84a06047-a134-42e2-9a36-1d112d076fc8",
+        "bytes": 4067149,
+        "sha256": "b0c71e34700d4582b0188ad83ebd691abd5c949dd1aa040c62f6811473bb1096",
         "reencoded_for_attachment_limit": true,
-        "note": "Same duration, display dimensions, frame rate and original AAC audio; repository download remains unchanged."
+        "note": "The streaming copy preserves duration and display aspect. The repository retains the original MP4."
       }
     },
     {
       "title": "AI 对话与字幕",
-      "file": "assets/videos/pro/ai-talk.mp4",
-      "poster": "assets/videos/pro/posters/ai-talk.jpg",
+      "file": "assets/videos/ai-talk.mp4",
+      "poster": "assets/videos/posters/ai-talk.jpg",
       "source_filename": "AI对讲业务.mp4",
       "source_bytes": 9085755,
       "source_sha256": "40b170989d4b10c2c41ee4967d8aaa10a3d1124b1c28ba9fcc5fc220906637ce",
@@ -56,17 +56,17 @@
       "audio": "copied without re-encoding",
       "poster_at_seconds": 42.0,
       "github_playback": {
-        "url": "https://github.com/user-attachments/assets/b1c84a00-48b7-454e-b12a-4847e43723e5",
+        "url": "https://github.com/user-attachments/assets/d29194ba-3936-4187-bfc8-e1af8f0a5226",
         "bytes": 7498687,
         "sha256": "8c215287dfc5840cb81441b22a0677993a158fb5362bf2858bbc1b9aace8bf32",
         "reencoded_for_attachment_limit": false,
-        "note": "Same duration, display dimensions, frame rate and original AAC audio; repository download remains unchanged."
+        "note": "The GitHub player uses the original repository MP4 bytes."
       }
     },
     {
       "title": "通过 AI 呼叫微信（语音演示）",
-      "file": "assets/videos/pro/ai-call-wechat.mp4",
-      "poster": "assets/videos/pro/posters/ai-call-wechat.jpg",
+      "file": "assets/videos/ai-call-wechat.mp4",
+      "poster": "assets/videos/posters/ai-call-wechat.jpg",
       "source_filename": "通过AI呼叫微信.mp4",
       "source_bytes": 2642383,
       "source_sha256": "71415875bbd3e5e184ef54c1b71d82b50341bf8016dfa0dd359b12f83e5ecd36",
@@ -82,17 +82,17 @@
       "audio": "copied without re-encoding",
       "poster_at_seconds": 25.0,
       "github_playback": {
-        "url": "https://github.com/user-attachments/assets/607bf11e-fa28-4e4e-87a7-d57266bc40d7",
+        "url": "https://github.com/user-attachments/assets/c5f3cbbb-dbe2-4596-832a-83f683bd6d1f",
         "bytes": 3051220,
         "sha256": "e8a905618b7c42258d81d7fab36d21d52d85f07f4f33da8154b86ef1834f6e3d",
         "reencoded_for_attachment_limit": false,
-        "note": "Same duration, display dimensions, frame rate and original AAC audio; repository download remains unchanged."
+        "note": "The GitHub player uses the original repository MP4 bytes."
       }
     },
     {
       "title": "设备呼叫微信（视频）",
-      "file": "assets/videos/pro/wechat-outgoing.mp4",
-      "poster": "assets/videos/pro/posters/wechat-outgoing.jpg",
+      "file": "assets/videos/wechat-outgoing.mp4",
+      "poster": "assets/videos/posters/wechat-outgoing.jpg",
       "source_filename": "设备呼叫微信2.mp4",
       "source_bytes": 3433075,
       "source_sha256": "440eae7b864a16b1435a04711563ae16836296720a28ecf3469bee03b58142c4",
@@ -108,17 +108,17 @@
       "audio": "copied without re-encoding",
       "poster_at_seconds": 25.0,
       "github_playback": {
-        "url": "https://github.com/user-attachments/assets/912e0841-aa12-449a-a149-f6b1c3f5403d",
-        "bytes": 9294371,
-        "sha256": "4db0326eb0b265991337eee1ddb18ae84c92e14e1e45f9d044f728ddbcdf9386",
-        "reencoded_for_attachment_limit": false,
-        "note": "Same duration, display dimensions, frame rate and original AAC audio; repository download remains unchanged."
+        "url": "https://github.com/user-attachments/assets/0f767655-715b-4cc6-a34d-c0cd15cfb280",
+        "bytes": 4148624,
+        "sha256": "034e14a6cfcbcac2ed572f58f0c799b5ffa4f160ebc9805ba0653fa54315c29b",
+        "reencoded_for_attachment_limit": true,
+        "note": "The streaming copy preserves duration and display aspect. The repository retains the original MP4."
       }
     },
     {
       "title": "微信呼叫设备（视频）",
-      "file": "assets/videos/pro/wechat-incoming.mp4",
-      "poster": "assets/videos/pro/posters/wechat-incoming.jpg",
+      "file": "assets/videos/wechat-incoming.mp4",
+      "poster": "assets/videos/posters/wechat-incoming.jpg",
       "source_filename": "微信呼叫设备2.mp4",
       "source_bytes": 147695643,
       "source_sha256": "0350e47cebae2f2b57bdd187be9d6c24f8a0ea679d1473cf295cef2a2a8f392c",
@@ -134,17 +134,17 @@
       "audio": "copied without re-encoding",
       "poster_at_seconds": 25.0,
       "github_playback": {
-        "url": "https://github.com/user-attachments/assets/b1a9903d-680e-439a-b8c6-a7b88af15146",
-        "bytes": 9253030,
-        "sha256": "f7f3ace472a2025f8ab23b09b9c02f6e5c2d4327e193fbd30ff9ffa0eb084a53",
+        "url": "https://github.com/user-attachments/assets/4ad83825-5ddf-4ed9-b495-0fd8a84112a4",
+        "bytes": 4047067,
+        "sha256": "a768f8bd08842b37fed75823507f7697ab2e38ca2ab27384546ec7236b04339d",
         "reencoded_for_attachment_limit": true,
-        "note": "Same duration, display dimensions, frame rate and original AAC audio; repository download remains unchanged."
+        "note": "The streaming copy preserves duration and display aspect. The repository retains the original MP4."
       }
     },
     {
       "title": "网页与微信实时查看",
-      "file": "assets/videos/pro/remote-view.mp4",
-      "poster": "assets/videos/pro/posters/remote-view.jpg",
+      "file": "assets/videos/remote-view.mp4",
+      "poster": "assets/videos/posters/remote-view.jpg",
       "source_filename": "网页微信远程查看.mp4",
       "source_bytes": 4548757,
       "source_sha256": "0fa8aec56d6e201a4aaba67f607b08a7d7765ed1f8504bf768c7aef20b93938b",
@@ -160,17 +160,17 @@
       "audio": "copied without re-encoding",
       "poster_at_seconds": 28.0,
       "github_playback": {
-        "url": "https://github.com/user-attachments/assets/7a21bd5b-7a95-4a19-aadb-e22c2752a642",
-        "bytes": 9235788,
-        "sha256": "8640f36b49ac28dc8f7af4caf7383d597ba5c82022f4bc102e78e923b8da0dce",
+        "url": "https://github.com/user-attachments/assets/c9989a6b-a2ad-4df3-bce6-667adfdf2fd0",
+        "bytes": 4098075,
+        "sha256": "df27d09b0de486013ea41d4aa5f6803d182c2223bb08977bb516ed494f65b808",
         "reencoded_for_attachment_limit": true,
-        "note": "Same duration, display dimensions, frame rate and original AAC audio; repository download remains unchanged."
+        "note": "The streaming copy preserves duration and display aspect. The repository retains the original MP4."
       }
     },
     {
       "title": "多人对讲：创建、加入与房间讲话",
-      "file": "assets/videos/pro/group-intercom.mp4",
-      "poster": "assets/videos/pro/posters/group-intercom.jpg",
+      "file": "assets/videos/group-intercom.mp4",
+      "poster": "assets/videos/posters/group-intercom.jpg",
       "added_on": "2026-09-30",
       "source_filename": "多人对讲.mp4",
       "source_bytes": 18013763,
@@ -191,11 +191,11 @@
         "clip": "Full duration, no cuts, no crop; original MP4 retained"
       },
       "github_playback": {
-        "url": "https://github.com/user-attachments/assets/c5d0ade8-9627-4e2a-9795-d41af390b7c8",
-        "bytes": 8753141,
-        "sha256": "73aacda931604d9936d84d6a827dd6c61daeaa7721cf18e9ed0efd391a5aa7c2",
+        "url": "https://github.com/user-attachments/assets/1dd26c4b-1e77-4711-8ba0-cc06572ab33d",
+        "bytes": 4087851,
+        "sha256": "07b9bcc5e253ed3925876eabf64ccd95605ba3599fd489c1db56009a7dea5ec6",
         "reencoded_for_attachment_limit": true,
-        "note": "540x960, 30 fps, full duration and original AAC packets retained; only video re-encoded, MP4 faststart. Source firmware version not established; footage includes reconnect states."
+        "note": "The streaming copy preserves duration and display aspect. The repository retains the original MP4."
       }
     }
   ],

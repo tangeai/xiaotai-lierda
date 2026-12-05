@@ -8,7 +8,7 @@
 >
 > 从 [HM Pro 固件目录](../firmware/hm-pro/) 下载对应 NT26F9D0 的完整包。界面资源随应用打包，使用 OpenKit 1.7.0 自带的 `F9D_D`。
 
-**阅读顺序** [认识功能](#features) → [准备硬件](#hardware) → [快速烧录](#lierda-guides) → [烧录与体验](#run) → [源码接入与开发](#development)。
+**阅读顺序** [认识功能](#features) → [看演示](#demo-videos) → [准备硬件](#hardware) → [快速烧录](#lierda-guides) → [烧录与体验](#run) → [源码接入与开发](#development)。
 
 <a id="features"></a>
 
@@ -25,6 +25,42 @@
 | 声音设置与状态 | 设置、网络信息、运行状态 | 调节音量和麦克风增益，查看网络与设备信息 | [设置与状态](docs/当前设备操作.md#settings) |
 
 设备屏幕为 320×240。微信视频使用方形 MJPEG，当前源码默认配置为 192×192。多人房间使用语音。
+
+<a id="demo-videos"></a>
+
+### 操作演示视频
+
+点击标题展开，可在 GitHub 页面内直接播放。两段通话录像已遮挡联系人备注，接通后的通话声音保留。
+
+<a id="video-ai-talk"></a>
+<details>
+<summary>AI 语音对话（03:00）</summary>
+
+https://github.com/user-attachments/assets/1f2e5b1e-a4f8-402a-baf4-28d5a35e0eed
+
+[下载 MP4](docs/assets/videos/ai-talk.mp4?raw=true)
+
+</details>
+
+<a id="video-wechat-call"></a>
+<details>
+<summary>微信视频通话（00:41）</summary>
+
+https://github.com/user-attachments/assets/ca32dcb1-b71c-4256-961b-01f99f86c94f
+
+[下载 MP4](docs/assets/videos/wechat-call.mp4?raw=true)
+
+</details>
+
+<a id="video-device-call"></a>
+<details>
+<summary>设备间视频通话（00:38）</summary>
+
+https://github.com/user-attachments/assets/a828237c-47b5-4db2-b4b5-e565daf1aa6d
+
+[下载 MP4](docs/assets/videos/device-call.mp4?raw=true)
+
+</details>
 
 <a id="hardware"></a>
 

@@ -28,7 +28,7 @@
 
 320×240 触屏和 GC032A 摄像头，支持 AI 语音及字幕、AI 呼叫联系人、微信与设备双向视频通话、网页实时查看与对讲，以及多人语音对讲。
 
-**[进入 HM Pro：看功能、准备硬件、下载固件并上手 →](examples/NT26FxDx_OpenKit/TiRTC-EC718HM-Pro/README.md)**
+**[进入 HM Pro：看演示、准备硬件、下载固件并上手 →](examples/NT26FxDx_OpenKit/TiRTC-EC718HM-Pro/README.md)**
 
 ## 利尔达 TiRTC 接入与调试技能
 

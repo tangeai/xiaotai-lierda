@@ -2,10 +2,10 @@
 # Exact vendor SDK/ABI identity is checked in abi.mk before any compilation.
 TIRTC_CALL_MEDIA_DIAGNOSTICS ?= n
 ifeq ($(TIRTC_CALL_MEDIA_DIAGNOSTICS),y)
-APP_VERSION := pro_f9d_d_wxav735_sdk170_diag
+APP_VERSION := pro_f9d_d_v1_0_0_sdk170_diag
 CFLAGS_DEFS += -DTIRTC_CALL_MEDIA_DIAGNOSTICS=1
 else
-APP_VERSION := pro_f9d_d_wxav735_sdk170
+APP_VERSION := pro_f9d_d_v1_0_0_sdk170
 endif
 override BASEPKG_MDM_DIR := $(TOP)/components/basePkg/F9D_D
 TIRTC_BOARD_PROFILE_DIR := $(TOP)/$(TIRTC_DIR)/boards/f9d_d

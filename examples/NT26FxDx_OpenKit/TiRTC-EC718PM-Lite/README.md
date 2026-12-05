@@ -50,11 +50,13 @@
 
 ### 操作视频
 
-展开条目后点击“下载原视频”获取对应的 MP4。
+点击标题展开，可在 GitHub 页面内直接播放。
 
 <a id="video-binding"></a>
 <details open>
 <summary>设备绑定</summary>
+
+https://github.com/user-attachments/assets/11d13b66-2693-48f0-abfb-4c94a1875b53
 
 [下载原视频](docs/assets/videos/binding.mp4?raw=true)
 
@@ -64,6 +66,8 @@
 <details>
 <summary>AI 对讲</summary>
 
+https://github.com/user-attachments/assets/9551c2fd-15b4-4c0a-971f-a07f13524675
+
 [下载原视频](docs/assets/videos/ai-talk.mp4?raw=true)
 
 </details>
@@ -71,6 +75,8 @@
 <a id="video-wechat-call"></a>
 <details>
 <summary>微信互叫</summary>
+
+https://github.com/user-attachments/assets/9a239091-2f4b-479e-ae4f-2211357ceae4
 
 [下载原视频](docs/assets/videos/wechat-call.mp4?raw=true)
 
@@ -80,6 +86,8 @@
 <details>
 <summary>设备互叫</summary>
 
+https://github.com/user-attachments/assets/743f3b8a-51a3-4d10-823f-6ed5e4008d75
+
 [下载原视频](docs/assets/videos/device-call.mp4?raw=true)
 
 </details>
@@ -87,6 +95,8 @@
 <a id="video-audio-settings"></a>
 <details>
 <summary>音量设置</summary>
+
+https://github.com/user-attachments/assets/bfcb4143-2930-4510-99b3-a79e52ca259a
 
 [下载原视频](docs/assets/videos/audio-settings.mp4?raw=true)
 
@@ -96,6 +106,8 @@
 <details>
 <summary>通过 AI 对话呼叫微信和其他设备</summary>
 
+https://github.com/user-attachments/assets/af292946-cc08-45fa-9482-3a2b0baf5673
+
 [下载原视频](docs/assets/videos/ai-call-contacts.mp4?raw=true) · [配置与操作步骤](docs/AI呼叫微信与设备配置详解.md)
 
 </details>
@@ -103,6 +115,8 @@
 <a id="video-group-intercom"></a>
 <details>
 <summary>创建房间多人对讲</summary>
+
+https://github.com/user-attachments/assets/51d52765-aff7-44de-85d1-265f7e5b48f0
 
 [下载原视频](docs/assets/videos/group-intercom.mp4?raw=true) · [网页建房、加入与按键操作](docs/当前设备操作.md#10a-独立多人对讲group)
 
