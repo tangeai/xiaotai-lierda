@@ -1,11 +1,11 @@
 /* Lierda F6D_D MQTT asynchronous teardown compatibility.
  *
- * This read-only ABI probe is gated by the Makefile against libliot_mqtts.a
- * SHA256 e2cb8a61ddcca04d63fdc671e293b78454727a064c31d453b2bb06d276a33746.
+ * This read-only ABI probe is gated by the Makefile against the selected
+ * profile's audited libliot_mqtts.a SHA256.
  * Evidence: checkMqttContext accepts six static 880-byte slots; the public
  * state getter validates the slot before reading it. MqttDeleteContext frees
  * members, then mqttSetDefaultConfig resets the slot without freeing it.
- * MqttTaskSendProcess+0xb1c..0xb2a writes the final TX fields and exits.
+ * The vendor TX task writes the final TX fields and then exits.
  * MqttTaskRecvProcess+0x834..0x83e clears its handle, marks stopped and exits.
  *
  * The default template also contains these terminal values. Therefore the
@@ -28,7 +28,7 @@
 
 /* Exact FreeRTOS task.h ABI: UBaseType_t is unsigned long, TaskHandle_t is
  * a pointer. This private forward declaration avoids importing kernel config
- * into the public SDK-only platform include graph. F6D_D base ELF 0x8120:
+ * into the public SDK-only platform include graph. The audited F6D_D builds:
  * NULL selects pxCurrentTCB; a nested short critical reads priority at +44.
  */
 struct tskTaskControlBlock;

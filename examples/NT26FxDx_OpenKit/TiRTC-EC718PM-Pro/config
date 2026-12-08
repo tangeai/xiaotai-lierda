@@ -15,9 +15,8 @@ BUILD_DRIVER_CAMERA_EN := n
 BUILD_DRIVER_TP_EN := y
 BUILD_DRIVER_GX8006_EN := n
 BUILD_DRIVER_WS2812B_EN := n
-# F6D_D: APP 0x2A6000..0x3BC000 (1112 KiB), internal FS remains
-# 0x3BC000..0x3E4000 (160 KiB). This borrows 300 KiB from the default FS.
-CODE_REGION_ADJUST := 0x4B000
+# The default adds 300 KiB; an explicit layout provides the final boundary.
+CODE_REGION_ADJUST := $(TIRTC_BASE_CODE_ADJUST)
 # External storage is probed/mounted at runtime; do not flash a preset over existing files.
 BUILD_PRESET_FILE_EXTFLASHLFS_EN := n
 # Use the same F6D_D 3A backend and initial delay as the verified Lite build.

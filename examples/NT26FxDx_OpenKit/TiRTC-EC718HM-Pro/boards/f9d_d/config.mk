@@ -7,9 +7,14 @@ CFLAGS_DEFS += -DTIRTC_CALL_MEDIA_DIAGNOSTICS=1
 else
 APP_VERSION := pro_f9d_d_v1_0_0_sdk170
 endif
-override BASEPKG_MDM_DIR := $(TOP)/components/basePkg/F9D_D
 TIRTC_BOARD_PROFILE_DIR := $(TOP)/$(TIRTC_DIR)/boards/f9d_d
 TIRTC_BOARD_LINKER_SCRIPT := $(TIRTC_BOARD_PROFILE_DIR)/app.ld
+CFLAGS_DEFS += -DTIRTC_HM_APP_ADDRESS=$(TIRTC_BASE_APP_LNA) \
+               -DTIRTC_HM_APP_CAPACITY=$(TIRTC_BASE_EFFECTIVE_APP_CAPACITY) \
+               -DTIRTC_HM_FS_ADDRESS=$(TIRTC_BASE_EFFECTIVE_FS_ADDR) \
+               -DTIRTC_HM_FS_CAPACITY=$(TIRTC_BASE_EFFECTIVE_FS_SIZE) \
+               -DTIRTC_HM_RAM_ADDRESS=$(TIRTC_BASE_RAM_ADDR) \
+               -DTIRTC_HM_RAM_CAPACITY=$(TIRTC_BASE_RAM_SIZE)
 IOINI := $(TIRTC_BOARD_PROFILE_DIR)/iodriver.ini
 CFLAGS_DEFS += -DTIRTC_BOARD_NT26F9D0=1
 CFLAGS_DEFS += -DTIRTC_DEV_OPUS_ENABLE=1 -DTIRTC_VIDEO_GUI_BACKPRESSURE_ENABLE=1
@@ -17,12 +22,16 @@ CFLAGS_DEFS += -DTIRTC_VIDEO_COMPACT_LAYOUT_ENABLE=1 -DTIRTC_VIDEO_RX_PRIORITY=2
 ifeq ($(TIRTC_VIDEO_PERF_DIAGNOSTICS),y)
 CFLAGS_DEFS += -DTIRTC_VIDEO_PERF_DIAGNOSTICS=1
 endif
-# F9 has enough application Flash for the complete UI resource set. Its
-# native FS is retained; do not carry the F6D_D 300 KiB FS borrowing here.
+# The native F9D_D map is the default. Only the verified partition plan may
+# change the split between application Flash and the internal filesystem.
 ifneq ($(filter-out 0 0x0,$(strip $(CODE_REGION_ADJUST))),)
-$(error NT26F9D0 profile requires the unmodified F9D_D partition layout)
+$(error NT26F9D0 requires a verified partition layout instead of CODE_REGION_ADJUST)
 endif
+ifneq ($(strip $(TIRTC_PARTITION_LAYOUT)),)
+override CODE_REGION_ADJUST := $(TIRTC_BASE_CODE_ADJUST)
+else
 CODE_REGION_ADJUST :=
+endif
 TIRTC_UI_ASSET_MODE := embedded
 ifneq ($(TIRTC_UI_ASSET_MODE),embedded)
 $(error NT26F9D0 profile requires TIRTC_UI_ASSET_MODE=embedded)

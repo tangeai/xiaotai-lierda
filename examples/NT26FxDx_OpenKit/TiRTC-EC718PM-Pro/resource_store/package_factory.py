@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -19,25 +20,22 @@ import tempfile
 
 # Keep host build artifacts out of the application source directory.
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from base_package import resolve_profile
 from build_factory_image import DEFAULT_REPO, IMAGE_SIZE, build_image
 
 
-MODEM_PACKAGE = "F6D_D"
-# Audited F6D_D layout with CODE_REGION_ADJUST=0x4B000. The application
-# ends at physical 0x3BC000, preserving the existing 160 KiB internal FS.
-# Reject stale A builds before creating or publishing any factory assets.
-FIRMWARE_LAYOUT = (
-    (0x00803000, 0x16000),   # Bootloader
-    (0x008BE000, 0x1D0000),  # AP
-    (0x0081E000, 0xA0000),   # CP
-    (0x00AA6000, 0x116000),  # Pro application, 1112 KiB
+IMAGE_DEFINITIONS = (
+    ("BL_PKGIMG_LNA", "BOOTLOADER_PKGIMG_LIMIT_SIZE"),
+    ("AP_PKGIMG_LNA", "AP_PKGIMG_LIMIT_SIZE"),
+    ("CP_PKGIMG_LNA", "CP_PKGIMG_LIMIT_SIZE"),
 )
 
 
-def validate_firmware_layout(images: list[dict]) -> None:
-    if len(images) != len(FIRMWARE_LAYOUT):
+def validate_firmware_layout(images: list[dict], layout: list[tuple[int, int]]) -> None:
+    if len(images) != len(layout):
         raise ValueError("Build the normal four-image F6D_D pro package first")
-    for item, (address, capacity) in zip(images, FIRMWARE_LAYOUT):
+    for item, (address, capacity) in zip(images, layout):
         if (item["address"], item["capacity"]) != (address, capacity):
             raise ValueError("Normal package does not match the F6D_D pro layout; rebuild it")
         if not 0 < item["size"] <= capacity:
@@ -133,26 +131,36 @@ def publish_package(release: Path, package_name: str, package_bytes: bytes) -> N
 def main() -> None:
     repo = DEFAULT_REPO
     app = Path(__file__).resolve().parent.parent
-    build = repo / "gccout/tirtc_pro"
-    output = repo / "gccout/tirtc_pro_factory"
-    release = app.parent / "firmware/pro"
+    layout = os.environ.get("TIRTC_PARTITION_LAYOUT")
+    base_profile = resolve_profile(repo, os.environ.get("TIRTC_BASE_PROFILE") or "openkit", "pro",
+                                   Path(layout) if layout else None)
+    suffix = base_profile["suffix"]
+    build = repo / f"gccout/tirtc_pro{suffix}"
+    output = repo / f"gccout/tirtc_pro_factory{suffix}"
+    release = app.parent / f"firmware/pro{suffix}"
     match = re.search(r"^APP_VERSION\s*:?=\s*(\w+)\s*$", (app / "config").read_text(), re.M)
     if not match:
         raise ValueError("Missing pro APP_VERSION")
     normal_package = build / f"TiRTC_pro_NT26F6D0_{match.group(1)}.binpkg"
     normal_images = read_package(normal_package)
-    validate_firmware_layout(normal_images)
-    base = repo / "components/basePkg" / MODEM_PACKAGE
+    layout = [(address, capacity) for _, address, capacity in base_profile["images"]]
+    layout.append(base_profile["app"])
+    validate_firmware_layout(normal_images, layout)
+    base = base_profile["base"]
+    app_binary = (build / "TiRTC_pro_NT26F6D0.bin").read_bytes()
+    if (len(app_binary) < 24 or app_binary[:4] != b"app0"
+            or struct.unpack_from("<II", app_binary, 16) != base_profile["filesystem"]):
+        raise ValueError("Pro APP filesystem header differs from the selected bottom package")
     product_match = re.search(r"^#define\s+PKG_PRODUCT\s+(\w+)\s*$",
                               (base / "mem_map.txt").read_text(), re.M)
     if not product_match or product_match.group(1) != "EC718PM_PRD":
         raise ValueError("Unexpected base package for this pro board")
     sources = [
-        (base / "ap_bootloader.bin", "BL_PKGIMG_LNA", "BOOTLOADER_PKGIMG_LIMIT_SIZE"),
-        (base / "ap_lierda_app.bin", "AP_PKGIMG_LNA", "AP_PKGIMG_LIMIT_SIZE"),
-        (base / "cp-demo-flash.bin", "CP_PKGIMG_LNA", "CP_PKGIMG_LIMIT_SIZE"),
-        (build / "TiRTC_pro_NT26F6D0.bin", "PKGFLXAPP_APP0_LNA", "PKGFLXAPP_APP0_SIZE"),
+        (repo / path, address_macro, capacity_macro)
+        for (path, _, _), (address_macro, capacity_macro)
+        in zip(base_profile["images"], IMAGE_DEFINITIONS, strict=True)
     ]
+    sources.append((build / "TiRTC_pro_NT26F6D0.bin", "PKGFLXAPP_APP0_LNA", "PKGFLXAPP_APP0_SIZE"))
     for item, (source, _, _) in zip(normal_images, sources):
         if digest(source.read_bytes()) != item["sha256"]:
             raise ValueError(f"Input differs from normal firmware package: {source}")
@@ -183,7 +191,7 @@ def main() -> None:
         result = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=120)
         (output / "package.log").write_text(result.stdout + result.stderr, encoding="utf-8", newline="\n")
         if result.returncode:
-            raise ValueError("fcelf packaging failed; see gccout/tirtc_pro_factory/package.log")
+            raise ValueError(f"fcelf packaging failed; see {output / 'package.log'}")
         images = read_package(package)
         if len(images) != 5 or images[:4] != normal_images:
             raise ValueError("Factory package changed the normal firmware images")
@@ -200,7 +208,8 @@ def main() -> None:
         package_bytes = package.read_bytes()
         report = {
             "product": "pro", "purpose": "factory initialization",
-            "modem_package": MODEM_PACKAGE,
+            "modem_package": "F6D_D",
+            "base_profile": base_profile["profile"],
             "app_version": match.group(1),
             "external_flash_files_overwritten": True,
             "compiled_at": compiled_at.isoformat(),

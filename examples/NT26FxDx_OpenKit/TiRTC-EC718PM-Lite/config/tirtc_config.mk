@@ -44,6 +44,9 @@ TIRTC_TRANSPORT_STATS_EN  ?= 0
 # buffers 80 ms of decoded PCM, with a 120-ms owner-loop wait budget.
 TIRTC_AI_PREBUFFER_PACKETS ?= 1
 
+ifneq ($(TIRTC_BASE_LAYOUT_SUFFIX),)
+CODE_REGION_ADJUST := $(TIRTC_BASE_CODE_ADJUST)
+endif
 # Lite-only AEC. Keep n for the tested ordinary PCM fallback.
 TIRTC_AUDIO_AEC_EN ?= y
 # SDK AEC delay parameter; start from the official demo, tune on the board.

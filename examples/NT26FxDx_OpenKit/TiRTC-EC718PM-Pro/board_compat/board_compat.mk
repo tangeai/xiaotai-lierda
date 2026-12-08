@@ -1,8 +1,13 @@
 # V04 product-only overrides. Vendor firmware, libraries and ABI headers all
 # come from the official SDK; never keep another SDK copy under this folder.
 TIRTC_BOARD_COMPAT := $(TOP)/$(TIRTC_DIR)/board_compat
-TIRTC_BOARD_BASEPKG := $(TOP)/components/basePkg/$(MODEMPKG)
+TIRTC_BOARD_BASEPKG := $(BASEPKG_MDM_DIR)
 LD_FILE := $(TIRTC_BOARD_COMPAT)/app.ld
+CFLAGS_DEFS += -DTIRTC_PM_PRO_CODE_ADJUST=$(TIRTC_BASE_CODE_ADJUST)
+CFLAGS_DEFS += -DTIRTC_PM_PRO_APP_ADDRESS=$(TIRTC_BASE_APP_LNA) \
+               -DTIRTC_PM_PRO_APP_CAPACITY=$(TIRTC_BASE_EFFECTIVE_APP_CAPACITY) \
+               -DTIRTC_PM_PRO_FS_ADDRESS=$(TIRTC_BASE_EFFECTIVE_FS_ADDR) \
+               -DTIRTC_PM_PRO_FS_CAPACITY=$(TIRTC_BASE_EFFECTIVE_FS_SIZE)
 # Assets are installed explicitly; never embed/erase a filesystem by default.
 EF_IMAGE_EN := 0
 

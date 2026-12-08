@@ -4,9 +4,13 @@ CUSTOM_DIR := examples/$(PROJECT)
 # APP_VARIANT, the rest of this file remains the upstream OpenKit build.
 ifneq ($(strip $(APP_VARIANT)),)
 ifeq ($(BOARD_PROFILE),nt26f9d0_prodisplay)
+ifneq ($(filter-out openkit,$(strip $(TIRTC_BASE_PROFILE))),)
+$(error EC718HM Pro uses its native F9D_D bottom package)
+endif
 ifneq ($(APP_VARIANT):$(MODEM):$(MODEMPKG),pro:NT26F9D0:F9D_D)
 $(error EC718HM Pro requires APP_VARIANT=pro MODEM=NT26F9D0 MODEMPKG=F9D_D)
 endif
+include $(TOP)/$(CUSTOM_DIR)/base_package.mk
 TIRTC_DIR := $(CUSTOM_DIR)/TiRTC-EC718HM-Pro
 CFLAGS_INC += -I $(TOP)/$(CUSTOM_DIR)/inc
 include $(TOP)/$(TIRTC_DIR)/config
@@ -16,8 +20,14 @@ ifeq ($(filter $(APP_VARIANT),lite pro),)
 $(error Unsupported APP_VARIANT "$(APP_VARIANT)"; use lite or pro)
 endif
 ifneq ($(MODEMPKG),F6D_D)
-$(error TiRTC products require MODEMPKG=F6D_D)
+$(error For Lite or PM Pro, set MODEM=NT26F6D0 MODEMPKG=F6D_D explicitly; use the product build command)
 endif
+ifneq ($(strip $(TIRTC_PARTITION_LAYOUT)),)
+ifneq ($(MODEM),NT26F6D0)
+$(error A custom PM partition layout requires MODEM=NT26F6D0 MODEMPKG=F6D_D)
+endif
+endif
+include $(TOP)/$(CUSTOM_DIR)/base_package.mk
 CFLAGS_INC += -I $(TOP)/$(CUSTOM_DIR)/inc
 ifeq ($(APP_VARIANT),pro)
 TIRTC_DIR := $(CUSTOM_DIR)/TiRTC-EC718PM-Pro

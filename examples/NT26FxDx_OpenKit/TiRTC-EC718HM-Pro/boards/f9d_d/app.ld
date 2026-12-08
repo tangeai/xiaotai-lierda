@@ -1,13 +1,13 @@
 #include "mem_map.h"
 
-/* Native F9D_D SDK 1.7.0 map. Keep the entire FS intact.
- * The ABI gate independently verifies the matching vendor artifacts. */
-ASSERT(PKGFLXAPP_APP0_LNA == 0xAC1000, "TiRTC F9: unexpected application address")
-ASSERT(PKGFLXAPP_APP0_SIZE == 0x2B4000, "TiRTC F9: unexpected application capacity")
-ASSERT(PKGFLXAPP_RAM_ADDR == 0x0C600000 && PKGFLXAPP_RAM_SIZE == 0x200000,
+/* Match the verified F9D_D partition plan. The ABI gate separately
+ * verifies the vendor artifacts. */
+ASSERT(PKGFLXAPP_APP0_LNA == TIRTC_HM_APP_ADDRESS, "TiRTC F9: unexpected application address")
+ASSERT(PKGFLXAPP_APP0_SIZE == TIRTC_HM_APP_CAPACITY, "TiRTC F9: unexpected application capacity")
+ASSERT(PKGFLXAPP_RAM_ADDR == TIRTC_HM_RAM_ADDRESS && PKGFLXAPP_RAM_SIZE == TIRTC_HM_RAM_CAPACITY,
        "TiRTC F9: unexpected application RAM layout")
-ASSERT(PKGFLXFS_IMG_ADDR == 0x575000 && PKGFLXFS_IMG_SIZE == 0x262000,
-       "TiRTC F9: native filesystem layout changed")
+ASSERT(PKGFLXFS_IMG_ADDR == TIRTC_HM_FS_ADDRESS && PKGFLXFS_IMG_SIZE == TIRTC_HM_FS_CAPACITY,
+       "TiRTC F9: unexpected filesystem layout")
 
 MEMORY
 {

@@ -1,9 +1,10 @@
 #include "mem_map.h"
 
-/* The package and filesystem layout must stay on the audited F6D_D map. */
-ASSERT(PKGFLXAPP_APP0_LNA == 0xAA6000, "TiRTC pro: unexpected F6D_D application address")
-ASSERT(PKGFLXAPP_APP0_SIZE == 0x116000, "TiRTC pro: unexpected application capacity")
-ASSERT(PKGFLXFS_IMG_ADDR == 0x3BC000 && PKGFLXFS_IMG_SIZE == 0x28000,
+/* The generated, profile-specific layout must match the SDK inputs. */
+ASSERT(FLASH_REGION_ADJUST == TIRTC_PM_PRO_CODE_ADJUST, "TiRTC pro: unexpected application expansion")
+ASSERT(PKGFLXAPP_APP0_LNA == TIRTC_PM_PRO_APP_ADDRESS, "TiRTC pro: unexpected F6D_D application address")
+ASSERT(PKGFLXAPP_APP0_SIZE == TIRTC_PM_PRO_APP_CAPACITY, "TiRTC pro: unexpected application capacity")
+ASSERT(PKGFLXFS_IMG_ADDR == TIRTC_PM_PRO_FS_ADDRESS && PKGFLXFS_IMG_SIZE == TIRTC_PM_PRO_FS_CAPACITY,
        "TiRTC pro: internal filesystem layout changed; review migration before building")
 
 MEMORY

@@ -2,7 +2,22 @@
 $ErrorActionPreference = 'Stop'
 $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 $buildRoot = Join-Path $repository 'gccout'
-$releaseDirectory = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\firmware\hm-pro'))
+$python = if ($env:TIRTC_PYTHON) { $env:TIRTC_PYTHON } else { 'python' }
+$profileScript = Join-Path $PSScriptRoot '..\base_package.py'
+$profileArgs = @($repository, 'openkit', 'hm-pro')
+if ($env:TIRTC_PARTITION_LAYOUT) {
+    $profileArgs += @('--partition-layout', $env:TIRTC_PARTITION_LAYOUT)
+}
+$profileData = & $python -B $profileScript @profileArgs
+if ($LASTEXITCODE -ne 0) { throw 'Cannot verify the HM Pro bottom package and partition layout.' }
+$profile = $profileData | ConvertFrom-Json
+$suffix = [string]$profile.suffix
+if (($env:TIRTC_PARTITION_LAYOUT -and $suffix -cnotmatch '^_layout_[0-9a-f]{16}$') -or
+    (-not $env:TIRTC_PARTITION_LAYOUT -and $suffix) -or
+    $profile.images.Count -ne 3 -or $profile.app.Count -ne 2 -or $profile.filesystem.Count -ne 2) {
+    throw 'Incomplete or invalid HM Pro partition plan.'
+}
+$releaseDirectory = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\firmware\hm-pro$suffix"))
 $checksumPath = Join-Path $releaseDirectory 'SHA256SUMS.txt'
 $versionMatches = [regex]::Matches(
     [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'boards\f9d_d\config.mk')),
@@ -10,11 +25,18 @@ $versionMatches = [regex]::Matches(
 if ($versionMatches.Count -ne 1) { throw 'Missing or ambiguous HM Pro release APP_VERSION.' }
 $version = $versionMatches[0].Groups[1].Value
 
+$baseHashes = @{
+    'ap_bootloader.bin' = '6743229009df330455c6bb9ecd3cf6324c386ee8b733d0d557cb08ab1e3385d1'
+    'ap_lierda_app.bin' = '9292a1d1b7c33168dab10bc0bb66c27dd53a1204889a2feaf325cc31e20eecb1'
+    'cp-demo-flash.bin' = '64e88a6b97954749403c4b1a6fed765552a67e033f1cc9e6ee883914aef7ba2b'
+}
 $layout = @(
-    @{ Address = 0x803000; Capacity = 0x20000; Source = 'ap_bootloader.bin'; Hash = '6743229009df330455c6bb9ecd3cf6324c386ee8b733d0d557cb08ab1e3385d1' },
-    @{ Address = 0x8CD000; Capacity = 0x1DC000; Source = 'ap_lierda_app.bin'; Hash = '9292a1d1b7c33168dab10bc0bb66c27dd53a1204889a2feaf325cc31e20eecb1' },
-    @{ Address = 0x82D000; Capacity = 0xA0000; Source = 'cp-demo-flash.bin'; Hash = '64e88a6b97954749403c4b1a6fed765552a67e033f1cc9e6ee883914aef7ba2b' },
-    @{ Address = 0xAC1000; Capacity = 0x2B4000 }
+    foreach ($image in $profile.images) {
+        $hash = $baseHashes[[IO.Path]::GetFileName($image[0])]
+        if (-not $hash) { throw 'Unexpected image in HM Pro partition plan.' }
+        @{ Address = $image[1]; Capacity = $image[2]; Source = $image[0]; Hash = $hash }
+    }
+    @{ Address = $profile.app[0]; Capacity = $profile.app[1] }
 )
 
 $sha = [Security.Cryptography.SHA256]::Create()
@@ -32,7 +54,7 @@ function Assert-RegularPath([string]$Path) {
 
 # A fresh output directory keeps advanced make flags and object files from
 # build_app.bat out of the release. Keep the path short for the vendor tools.
-$buildDirectory = Join-Path $buildRoot ('hmrel-' + [Guid]::NewGuid().ToString('N').Substring(0, 12))
+$buildDirectory = Join-Path $buildRoot ('hmrel-' + [Guid]::NewGuid().ToString('N').Substring(0, 12) + $suffix)
 $buildCreated = $false
 $stagedPackage = $null
 $stagedChecksum = $null
@@ -61,10 +83,10 @@ try {
     $binary = Get-Item -LiteralPath $binaryPath
     $binaryBytes = [IO.File]::ReadAllBytes($binaryPath)
     if ($binaryBytes.Length -lt 24 -or [BitConverter]::ToUInt32($binaryBytes, 0) -ne 0x30707061 -or
-        [BitConverter]::ToUInt32($binaryBytes, 16) -ne 0x575000 -or
-        [BitConverter]::ToUInt32($binaryBytes, 20) -ne 0x262000 -or
+        [BitConverter]::ToUInt32($binaryBytes, 16) -ne $profile.filesystem[0] -or
+        [BitConverter]::ToUInt32($binaryBytes, 20) -ne $profile.filesystem[1] -or
         -not [Text.Encoding]::ASCII.GetString($binaryBytes).Contains("V1.7.0_appV$version" + [char]0)) {
-        throw 'Application is not the HM Pro 1.7.0 release build.'
+        throw 'Application does not match the HM Pro 1.7.0 release and selected filesystem layout.'
     }
 
     $packageBytes = [IO.File]::ReadAllBytes($packagePath)
@@ -97,7 +119,7 @@ try {
             }
         }
         else {
-            $inputFile = Join-Path $repository ('components\basePkg\F9D_D\' + $image.Source)
+            $inputFile = Join-Path $repository $image.Source
             if ($expectedHash -ne $image.Hash -or (Get-BytesHash ([IO.File]::ReadAllBytes($inputFile))) -ne $image.Hash) {
                 throw ('Package and SDK must use the pinned F9D_D 1.7.0 image: ' + $image.Source)
             }
@@ -176,8 +198,9 @@ finally {
     if ($buildCreated) {
         $resolvedBuild = (Resolve-Path -LiteralPath $buildDirectory).ProviderPath
         $resolvedRoot = (Resolve-Path -LiteralPath $buildRoot).ProviderPath
+        $buildNamePattern = '^hmrel-[0-9a-f]{12}' + [regex]::Escape($suffix) + '$'
         if ((Split-Path -Parent $resolvedBuild) -ne $resolvedRoot -or
-            (Split-Path -Leaf $resolvedBuild) -cnotmatch '^hmrel-[0-9a-f]{12}$') {
+            (Split-Path -Leaf $resolvedBuild) -cnotmatch $buildNamePattern) {
             throw ('Refusing to remove unexpected release build path: ' + $resolvedBuild)
         }
         Assert-RegularPath $resolvedBuild

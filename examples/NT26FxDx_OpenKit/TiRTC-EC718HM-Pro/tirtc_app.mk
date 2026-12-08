@@ -229,6 +229,7 @@ TIRTC_F9_BUILD_INPUTS := $(TOP)/$(TIRTC_DIR)/config \
                          $(TIRTC_BOARD_PROFILE_DIR)/config.mk \
                          $(TIRTC_BOARD_PROFILE_DIR)/abi.mk \
                          $(TIRTC_BOARD_PROFILE_DIR)/audio.mk \
+                         $(TIRTC_BASE_MAKE_PLAN) \
                          $(TOP)/rules/Makefile.defs \
                          $(TOP)/rules/Makefile.modem
 $(CUSTOM_COBJS:.o=.pp): $(TIRTC_AEC_STAMP)

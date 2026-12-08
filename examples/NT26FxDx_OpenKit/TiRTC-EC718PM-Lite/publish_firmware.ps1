@@ -1,8 +1,17 @@
 # Publish the verified normal Lite package. This script never flashes hardware.
 $ErrorActionPreference = 'Stop'
 $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
-$buildDirectory = Join-Path $repository 'gccout\tirtc_lite'
-$releaseDirectory = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\firmware\lite'))
+$profileName = if ($env:TIRTC_BASE_PROFILE) { $env:TIRTC_BASE_PROFILE } else { 'openkit' }
+$profileScript = Join-Path $PSScriptRoot '..\base_package.py'
+$python = if ($env:TIRTC_PYTHON) { $env:TIRTC_PYTHON } else { 'python' }
+$profileArgs = @('-B', $profileScript, $repository, $profileName, 'lite')
+if ($env:TIRTC_PARTITION_LAYOUT) { $profileArgs += @('--partition-layout', $env:TIRTC_PARTITION_LAYOUT) }
+$profileData = & $python @profileArgs
+if ($LASTEXITCODE -ne 0) { throw 'Cannot verify the Lite bottom package profile.' }
+$profile = $profileData | ConvertFrom-Json
+$suffix = $profile.suffix
+$buildDirectory = Join-Path $repository "gccout\tirtc_lite$suffix"
+$releaseDirectory = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\firmware\lite$suffix"))
 $versionMatch = [regex]::Match(
     [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'config\tirtc_config.mk')),
     '(?m)^APP_VERSION\s*:?=\s*(\w+)\s*$')
@@ -46,11 +55,17 @@ try {
         throw 'Expected the normal four-image SHA256 Lite package.'
     }
     $layout = @(
-        @{ Address = 0x803000; Capacity = 0x16000; Source = 'components\basePkg\F6D_D\ap_bootloader.bin' },
-        @{ Address = 0x8BE000; Capacity = 0x1D0000; Source = 'components\basePkg\F6D_D\ap_lierda_app.bin' },
-        @{ Address = 0x81E000; Capacity = 0xA0000; Source = 'components\basePkg\F6D_D\cp-demo-flash.bin' },
-        @{ Address = 0xAA6000; Capacity = 0xCB000; Source = 'gccout\tirtc_lite\TiRTC_lite_NT26F6D0.bin' }
+        foreach ($image in $profile.images) {
+            @{ Address = $image[1]; Capacity = $image[2]; Source = $image[0] }
+        }
+        @{ Address = $profile.app[0]; Capacity = $profile.app[1]; Source = $null }
     )
+    $appBytes = [IO.File]::ReadAllBytes($binaryPath)
+    if ($appBytes.Length -lt 24 -or [Text.Encoding]::ASCII.GetString($appBytes, 0, 4) -ne 'app0' -or
+        [BitConverter]::ToUInt32($appBytes, 16) -ne $profile.filesystem[0] -or
+        [BitConverter]::ToUInt32($appBytes, 20) -ne $profile.filesystem[1]) {
+        throw 'Lite APP filesystem header differs from the selected bottom package.'
+    }
     $offset = 52 + [int][BitConverter]::ToUInt16($packageBytes, 30)
     for ($i = 0; $i -lt $layout.Count; ++$i) {
         if ($offset + 364 -gt $packageBytes.Length) { throw 'Truncated Lite image header.' }

@@ -24,7 +24,7 @@ $(error libTiRTC.a changed; review the native SDK ABI adapters)
 endif
 TIRTC_RUNTIME_BASE_ELF := $(TIRTC_BOARD_BASEPKG)/ap_lierda_app.elf
 TIRTC_RUNTIME_BASE_SHA256 := $(word 1,$(shell sha256sum "$(TIRTC_RUNTIME_BASE_ELF)"))
-ifneq ($(TIRTC_RUNTIME_BASE_SHA256),9553cae08079eab350557b86d5474464ffabb3086e7055739c7b57fccc930c3d)
+ifneq ($(TIRTC_RUNTIME_BASE_SHA256),$(TIRTC_BASE_ELF_SHA))
 $(error F6D_D base ELF changed; review TiRTC FreeRTOS/lwIP/crypto compatibility)
 endif
 TIRTC_NETIF_LIST_ADDR := $(shell $(NM) -g --defined-only "$(TIRTC_RUNTIME_BASE_ELF)" 2>/dev/null | grep -w "netif_list" | sed -n '1s/^\([0-9A-Fa-f]*\).*/0x\1/p')

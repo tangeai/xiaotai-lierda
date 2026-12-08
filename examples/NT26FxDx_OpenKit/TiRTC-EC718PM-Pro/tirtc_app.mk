@@ -44,11 +44,10 @@ LDFLAGS += -Wl,--wrap=halSetVoiceEngRetCallback
 # These private entries exist in the pinned base ELF, but are absent
 # from lib_baseapi's public exports. Thumb entry addresses are valid only
 # with the exact F6D_D ELF hash checked below; never enable for another base.
-LDFLAGS += -Wl,--defsym=ccioGetAudioServEnt=0x00934725
-LDFLAGS += -Wl,--defsym=ccioRbufGetFreePcbCnt=0x009290d1
-LDFLAGS += -Wl,--defsym=ccioRbufUngetPtUlPcb=0x00928f4d
-LDFLAGS += -Wl,--defsym=pro_audio_pcb_pool=0x080600a8
-LDFLAGS += -Wl,--defsym=halSetVoiceEngRetCallback=0x00a27c31
+ifeq ($(strip $(TIRTC_BASE_AUDIO_LINK_BINDINGS)),)
+$(error Selected F6D_D profile lacks the audited audio free guard bindings)
+endif
+LDFLAGS += $(TIRTC_BASE_AUDIO_LINK_BINDINGS)
 endif
 # Keep the stream ABI tied to the official archive tested by Lite. No SDK
 # sources are patched; a changed vendor binary requires another contract audit.
@@ -57,7 +56,7 @@ $(error TIRTC_AUDIO_AEC_EN must be y or n)
 endif
 ifeq ($(TIRTC_AUDIO_AEC_EN),y)
 TIRTC_AUDIO_SHA256 := $(word 1,$(shell sha256sum "$(TIRTC_BOARD_BASEPKG)/lib/libliot_audio2.a"))
-ifneq ($(TIRTC_AUDIO_SHA256),2307921e29b8930f1de61009c9519f0d70c8efe3d1cbfe02d5b4bb86b9ab9cbb)
+ifneq ($(TIRTC_AUDIO_SHA256),$(TIRTC_BASE_AUDIO_SHA))
 $(error F6D_D audio library changed; re-audit the AEC stream contracts)
 endif
 CFLAGS_DEFS += -DDEMO_AI_AUDIO_AEC_ENABLE=1 -DDEMO_AI_AUDIO_AEC_DELAY=$(TIRTC_AUDIO_AEC_DELAY)
@@ -74,7 +73,7 @@ endif
 # were re-audited against the complete official F6D_D package.
 ifeq ($(MODEMPKG),F6D_D)
 TIRTC_MQTT_SHA256 := $(word 1,$(shell sha256sum "$(TIRTC_BOARD_BASEPKG)/lib/libliot_mqtts.a"))
-ifneq ($(TIRTC_MQTT_SHA256),e2cb8a61ddcca04d63fdc671e293b78454727a064c31d453b2bb06d276a33746)
+ifneq ($(TIRTC_MQTT_SHA256),$(TIRTC_BASE_MQTT_SHA))
 $(error F6D_D libliot_mqtts.a changed; review asynchronous MQTT cleanup compatibility)
 endif
 CFLAGS_DEFS += -DTIRTC_MQTT_F6D_ABI_VERIFIED=1
@@ -84,13 +83,13 @@ CFLAGS_DEFS += -DTIRTC_MQTT_F6D_ABI_VERIFIED=1
 TIRTC_PREFS_BASE_SHA256 := $(word 1,$(shell sha256sum "$(TIRTC_BOARD_BASEPKG)/ap_lierda_app.elf"))
 TIRTC_PREFS_API_SHA256 := $(word 1,$(shell sha256sum "$(TIRTC_BOARD_BASEPKG)/lib/lib_baseapi.a"))
 TIRTC_PREFS_NV_SHA256 := $(word 1,$(shell sha256sum "$(TIRTC_BOARD_BASEPKG)/lib/libliot_nv.a"))
-ifneq ($(TIRTC_PREFS_BASE_SHA256),9553cae08079eab350557b86d5474464ffabb3086e7055739c7b57fccc930c3d)
+ifneq ($(TIRTC_PREFS_BASE_SHA256),$(TIRTC_BASE_ELF_SHA))
 $(error F6D_D base ELF changed; review preference stat error compatibility)
 endif
-ifneq ($(TIRTC_PREFS_API_SHA256),c5df45aa9df60fdb53fb176a72964f90b84b5900185b80777a3c5991988a00ba)
+ifneq ($(TIRTC_PREFS_API_SHA256),$(TIRTC_BASE_API_SHA))
 $(error F6D_D lib_baseapi.a changed; review preference stat ABI)
 endif
-ifneq ($(TIRTC_PREFS_NV_SHA256),663a0e0fb53b5dd56436d3bf2d4e6f0c3f758434b99a1e7b735e869a209ab766)
+ifneq ($(TIRTC_PREFS_NV_SHA256),$(TIRTC_BASE_NV_SHA))
 $(error F6D_D libliot_nv.a changed; review preference NVM return/path semantics)
 endif
 CFLAGS_DEFS += -DTIRTC_PREFS_F6D_ABI_VERIFIED=1
@@ -140,6 +139,7 @@ TIRTC_CFILES := $(TIRTC_STORAGE_CFILES) \
                 $(TOP)/$(TIRTC_DIR)/resource_store/asset_io.c \
                 $(TOP)/$(TIRTC_DIR)/resource_store/installer_blob.c
 endif
+TIRTC_CFILES += $(TIRTC_BASE_SOCKET_SOURCE)
 CUSTOM_COBJSTEMP := $(patsubst $(TOP)/%.c,%.o,$(TIRTC_CFILES))
 CUSTOM_COBJS := $(addprefix $(BUILDDIR)/,$(CUSTOM_COBJSTEMP))
 PP_FILES += $(CUSTOM_COBJS:.o=.pp)

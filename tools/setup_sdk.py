@@ -26,6 +26,12 @@ HM_TIRTC_URL = ("https://repo-sdk.tange-ai.com/repository/tirtc-sdks/releases/ei
 HM_TIRTC_SHA256 = "9c1cf0ac1f3b0c7f9df25837453c079935997fc28bf576c6531e3b193fbc8e65"
 OPENKIT = "examples/NT26FxDx_OpenKit"
 FIRMWARE = OPENKIT + "/firmware/"
+SHARED_OPENKIT_FILES = {
+    f"{OPENKIT}/{name}" for name in (
+        "Makefile", "base_package.py", "base_packages.json", "base_package.mk",
+        "base_package_command.mk", "base_package_socket_compat.c"
+    )
+}
 REPO = Path(__file__).resolve().parents[1]
 LITE = "TiRTC-EC718PM-Lite"
 PRO = "TiRTC-EC718PM-Pro"
@@ -198,7 +204,7 @@ def overlay(sdk: Path, check: bool, hm_pro: bool, tirtc_sdk: Path | None) -> Non
         name: REPO / name for name in sorted(names)
         if name and not name.startswith(FIRMWARE)
         and name != f"{hm_prefix}.gitkeep" and not name.startswith(external_sdk_paths)
-        and (name.startswith(hm_prefix) == hm_pro or name == f"{OPENKIT}/Makefile")
+        and (name.startswith(hm_prefix) == hm_pro or name in SHARED_OPENKIT_FILES)
     }
     if any(f"{OPENKIT}/{product}/build.bat" not in sources for product in products):
         raise ValueError("OpenKit source files are missing from this checkout.")
@@ -338,11 +344,14 @@ def main() -> int:
                         help="shared 1.7.0 SDK checkout (default: ../CAT1.bis_OpenCPU-sdk)")
     parser.add_argument("--tirtc-sdk-dir", type=Path,
                         help="optional local copy of the exact HM Pro TiRTC 2.5.0 mini SDK")
+    parser.add_argument("--f6d-d-archive", type=Path, help="optional approved NT26F6D0 test base ZIP")
     parser.add_argument("--check", action="store_true", help="verify an existing prepared SDK")
     args = parser.parse_args()
     hm_pro = args.product == "hm-pro"
     if not hm_pro and args.tirtc_sdk_dir is not None:
         parser.error("--tirtc-sdk-dir applies only to --product hm-pro")
+    if args.f6d_d_archive and (hm_pro or args.check):
+        parser.error("--f6d-d-archive installs the PM test base in setup mode")
     sdk = (args.sdk_dir or REPO.parent / "CAT1.bis_OpenCPU-sdk").expanduser().resolve()
     tirtc_sdk = args.tirtc_sdk_dir.expanduser().resolve() if args.tirtc_sdk_dir else None
     try:
@@ -352,6 +361,12 @@ def main() -> int:
         else:
             with overlay_lock(sdk):
                 overlay(sdk, False, hm_pro, tirtc_sdk)
+                if args.f6d_d_archive:
+                    sys.dont_write_bytecode = True
+                    sys.path.insert(0, str(REPO / OPENKIT))
+                    from base_package import install_candidate
+
+                    install_candidate(sdk, args.f6d_d_archive.expanduser().resolve())
     except (OSError, ValueError, subprocess.CalledProcessError, tarfile.TarError) as error:
         detail = error.stderr.decode(errors="replace").strip() if isinstance(
             error, subprocess.CalledProcessError) else str(error)

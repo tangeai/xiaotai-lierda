@@ -1,14 +1,55 @@
 --- a/Makefile
 +++ b/Makefile
-@@ -22,3 +22,16 @@
+@@ -22,3 +22,57 @@
  export GCC_PATH		:= $(TOP)/tools/toolchain/gcc
++export TIRTC_BASE_PROFILE ?= openkit
++ifneq ($(TIRTC_BASE_PROFILE),openkit)
++ifneq ($(TIRTC_BASE_PROFILE):$(PROJECT):$(MODEM):$(MODEMPKG),f6d-d-20261207:NT26FxDx_OpenKit:NT26F6D0:F6D_D)
++$(error TIRTC_BASE_PROFILE=$(TIRTC_BASE_PROFILE) requires the NT26F6D0 OpenKit project and MODEMPKG=F6D_D)
++endif
++ifeq ($(filter $(APP_VARIANT),lite pro),)
++$(error Select APP_VARIANT=lite or pro for the F6D_D test package)
++endif
++ifneq ($(strip $(BOARD_PROFILE)),)
++$(error The F6D_D test package is not available for BOARD_PROFILE=$(BOARD_PROFILE))
++endif
++endif
 -export BUILDDIR		:= $(TOP)/gccout/$(PROJECT)
++override TIRTC_LAYOUT_SUFFIX :=
++ifneq ($(strip $(TIRTC_PARTITION_LAYOUT)),)
++ifneq ($(PROJECT),NT26FxDx_OpenKit)
++$(error TIRTC_PARTITION_LAYOUT requires the NT26FxDx_OpenKit project)
++endif
++include $(TOP)/examples/NT26FxDx_OpenKit/base_package_command.mk
++override TIRTC_LAYOUT_SUFFIX := $(shell $(TIRTC_BASE_COMMAND) --layout-suffix)
++ifeq ($(strip $(TIRTC_LAYOUT_SUFFIX)),)
++$(error Cannot select the requested TIRTC_PARTITION_LAYOUT; see the profile error above)
++endif
++endif
++export TIRTC_LAYOUT_SUFFIX
 +ifeq ($(PROJECT),NT26FxDx_OpenKit)
 +ifneq ($(filter $(APP_VARIANT),lite pro),)
 +ifeq ($(BOARD_PROFILE),nt26f9d0_prodisplay)
-+export BUILDDIR ?= $(TOP)/gccout/tirtc_pro_f9d_d_170$(if $(filter y,$(TIRTC_CALL_MEDIA_DIAGNOSTICS)),_diag)
++TIRTC_DEFAULT_BUILDDIR := $(TOP)/gccout/tirtc_pro_f9d_d_170$(if $(filter y,$(TIRTC_CALL_MEDIA_DIAGNOSTICS)),_diag)
 +else
-+export BUILDDIR ?= $(TOP)/gccout/tirtc_$(APP_VARIANT)$(if $(filter y,$(TIRTC_ASSET_INSTALLER)),_assets)
++TIRTC_DEFAULT_BUILDDIR := $(TOP)/gccout/tirtc_$(APP_VARIANT)$(if $(filter y,$(TIRTC_ASSET_INSTALLER)),_assets)$(if $(filter f6d-d-20261207,$(TIRTC_BASE_PROFILE)),_f6d_d_20261207)
++endif
++export BUILDDIR ?= $(TIRTC_DEFAULT_BUILDDIR)$(TIRTC_LAYOUT_SUFFIX)
++ifneq ($(TIRTC_LAYOUT_SUFFIX),)
++ifeq ($(filter %$(TIRTC_LAYOUT_SUFFIX),$(abspath $(BUILDDIR))),)
++$(error Use the separate build directory for the selected TIRTC_PARTITION_LAYOUT)
++endif
++else ifneq ($(findstring _layout_,$(notdir $(abspath $(BUILDDIR)))),)
++$(error A custom layout build directory requires the matching TIRTC_PARTITION_LAYOUT)
++endif
++ifneq ($(BOARD_PROFILE),nt26f9d0_prodisplay)
++ifeq ($(TIRTC_BASE_PROFILE),f6d-d-20261207)
++ifneq ($(abspath $(BUILDDIR)),$(TIRTC_DEFAULT_BUILDDIR)$(TIRTC_LAYOUT_SUFFIX))
++$(error Use the separate default build directory for the F6D_D test package)
++endif
++else ifneq ($(findstring _f6d_d_20261207,$(notdir $(abspath $(BUILDDIR)))),)
++$(error The F6D_D test build directory cannot be used with the official bottom package)
++endif
 +endif
 +export BINNAME := TiRTC_$(APP_VARIANT)$(if $(filter y,$(TIRTC_ASSET_INSTALLER)),_Assets)_$(MODEM)
 +else
@@ -18,7 +59,7 @@
 +export BUILDDIR ?= $(TOP)/gccout/$(PROJECT)
 +endif
  export TOOLCHAIN	:= GCC
-@@ -38,5 +51,5 @@
+@@ -38,5 +92,5 @@
  _build_core:
 -	@mkdir -p $(BUILDDIR)
 -	@(cd $(TOP)/rules && $(MAKE) -j4 -f Makefile all)

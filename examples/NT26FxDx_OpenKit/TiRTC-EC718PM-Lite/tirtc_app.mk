@@ -20,16 +20,12 @@ ifneq ($(filter $(TIRTC_AUDIO_AEC_EN),y n),$(TIRTC_AUDIO_AEC_EN))
 $(error TIRTC_AUDIO_AEC_EN must be y or n)
 endif
 ifeq ($(TIRTC_AUDIO_AEC_EN),y)
-TIRTC_AUDIO_SHA256 := $(word 1,$(shell sha256sum "$(TOP)/components/basePkg/F6D_D/lib/libliot_audio2.a"))
-ifneq ($(TIRTC_AUDIO_SHA256),2307921e29b8930f1de61009c9519f0d70c8efe3d1cbfe02d5b4bb86b9ab9cbb)
-$(error F6D_D audio library changed; re-audit the AEC stream contracts)
-endif
 CFLAGS_DEFS += -DDEMO_AI_AUDIO_AEC_ENABLE=1 -DDEMO_AI_AUDIO_AEC_DELAY=$(TIRTC_AUDIO_AEC_DELAY)
 CFLAGS_DEFS += -DFEATURE_LIERDA_AUDIO_3A -DFEATURE_SUPPORT_APP_PCM_MEM_POOL
 else
 CFLAGS_DEFS += -DDEMO_AI_AUDIO_AEC_ENABLE=0
 endif
-# Reuse Pro's verified F6D_D late-buffer guard only with its exact base ABI.
+# The common profile verified the audio archive and the exact base ELF.
 TIRTC_AUDIO_FREE_GUARD_EN ?= $(TIRTC_AUDIO_AEC_EN)
 ifeq ($(filter y n,$(TIRTC_AUDIO_FREE_GUARD_EN)),)
 $(error TIRTC_AUDIO_FREE_GUARD_EN must be y or n)
@@ -41,17 +37,9 @@ endif
 ifneq ($(MODEMPKG),F6D_D)
 $(error The audio free guard requires the verified F6D_D base package)
 endif
-TIRTC_AUDIO_GUARD_BASE_SHA256 := $(word 1,$(shell sha256sum "$(TOP)/components/basePkg/F6D_D/ap_lierda_app.elf"))
-ifneq ($(TIRTC_AUDIO_GUARD_BASE_SHA256),9553cae08079eab350557b86d5474464ffabb3086e7055739c7b57fccc930c3d)
-$(error F6D_D base ELF changed; re-audit the audio free guard ABI)
-endif
 CFLAGS_DEFS += -DTIRTC_AUDIO_FREE_GUARD_ENABLE=1
 LDFLAGS += -Wl,--wrap=audioFreeRecordBuf -Wl,--wrap=halSetVoiceEngRetCallback
-LDFLAGS += -Wl,--defsym=ccioGetAudioServEnt=0x00934725
-LDFLAGS += -Wl,--defsym=ccioRbufGetFreePcbCnt=0x009290d1
-LDFLAGS += -Wl,--defsym=ccioRbufUngetPtUlPcb=0x00928f4d
-LDFLAGS += -Wl,--defsym=pro_audio_pcb_pool=0x080600a8
-LDFLAGS += -Wl,--defsym=halSetVoiceEngRetCallback=0x00a27c31
+LDFLAGS += $(TIRTC_BASE_AUDIO_LINK_BINDINGS)
 endif
 # Changing the backend/tuning must invalidate existing objects, even when the
 # command-line override changes without editing a file. Keep vendor rules intact.
@@ -59,6 +47,11 @@ TIRTC_AEC_STAMP := $(BUILDDIR)/lite_aec_config.h
 TIRTC_AEC_STAMP_UPDATE := $(shell mkdir -p "$(BUILDDIR)"; printf '%s\n' '$(TIRTC_AUDIO_AEC_EN) $(TIRTC_AUDIO_AEC_DELAY) $(TIRTC_AUDIO_FREE_GUARD_EN)' > "$(TIRTC_AEC_STAMP).tmp"; cmp -s "$(TIRTC_AEC_STAMP).tmp" "$(TIRTC_AEC_STAMP)" || cp "$(TIRTC_AEC_STAMP).tmp" "$(TIRTC_AEC_STAMP)"; rm -f "$(TIRTC_AEC_STAMP).tmp")
 
 CUSTOM_COBJSTEMP := $(TIRTC_SRC_ROOT)/app/app_entry.o
+CUSTOM_COBJSTEMP += $(patsubst $(TOP)/%.c,%.o,$(TIRTC_BASE_SOCKET_SOURCE))
+CFLAGS_DEFS += -DTIRTC_LITE_APP_ADDRESS=$(TIRTC_BASE_APP_LNA) \
+               -DTIRTC_LITE_APP_CAPACITY=$(TIRTC_BASE_EFFECTIVE_APP_CAPACITY) \
+               -DTIRTC_LITE_FS_ADDRESS=$(TIRTC_BASE_EFFECTIVE_FS_ADDR) \
+               -DTIRTC_LITE_FS_CAPACITY=$(TIRTC_BASE_EFFECTIVE_FS_SIZE)
 
 # The official D OS already restores the scheduler on task-create failure.
 # Keep the product startup bound fix local instead of modifying vendor code.
@@ -141,7 +134,7 @@ ifneq ($(filter y,$(TIRTC_SMOKE_RUNTIME_EN) $(HWDEMO_AI_CHAT_EN) $(HWDEMO_WECHAT
 ifeq ($(TIRTC_SMOKE_RUNTIME_EN), y)
 CFLAGS_DEFS += -DTIRTC_SMOKE_RUNTIME_EN
 endif
-TIRTC_BASE_ELF := $(TOP)/components/basePkg/$(MODEMPKG)/ap_lierda_app.elf
+TIRTC_BASE_ELF := $(BASEPKG_MDM_DIR)/ap_lierda_app.elf
 TIRTC_NETIF_LIST_ADDR := $(shell $(NM) -g --defined-only $(TIRTC_BASE_ELF) 2>/dev/null | grep -w "netif_list" | sed -n '1s/^\([0-9A-Fa-f]*\).*/0x\1/p')
 ifeq ($(strip $(TIRTC_NETIF_LIST_ADDR)),)
 $(error TiRTC requires netif_list, but it was not found in $(TIRTC_BASE_ELF))

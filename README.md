@@ -98,6 +98,44 @@ HM Pro 固件命名为 `YYYY_MM_DD_HH_MM_SS_hm_pro.binpkg`，同目录的 `SHA25
 
 自行编译的合并包使用本次生成的 `SHA256SUMS.txt` 校验。独立应用包和资源安装包可用 `Get-FileHash -Algorithm SHA256` 记录摘要；应用仓库中的清单对应其预编译文件。打包元数据和编译路径可能使新固件的整包哈希与历史发布包不同。
 
+### 使用利尔达提供的测试底包
+
+默认构建继续使用 OpenKit 1.7.0 自带的底包。以下可选流程适用于 NT26F6D0 的 Lite 和 PM Pro。使用利尔达提供的经核验的 F6D_D.zip，在应用仓库根目录运行：
+
+```powershell
+python tools/setup_sdk.py --product pm --sdk-dir ../CAT1.bis_OpenCPU-sdk --f6d-d-archive "F6D_D.zip"
+cd ../CAT1.bis_OpenCPU-sdk
+$env:TIRTC_BASE_PROFILE = 'f6d-d-20261207'
+.\examples\NT26FxDx_OpenKit\TiRTC-EC718PM-Lite\build.bat
+# 编译 PM Pro 时，改用 TiRTC-EC718PM-Pro 目录下的 build.bat
+Remove-Item Env:TIRTC_BASE_PROFILE
+```
+
+测试底包安装到 SDK 的 xiaotai-sdk/F6D_D-20261207。测试构建的中间文件及完整包目录使用 _f6d_d_20261207 后缀。HM Pro 使用其配套的 F9D_D。
+
+Linux 下，从已准备好的 SDK 根目录用下列命令编译。以下命令分别对应 Lite 和 PM Pro，切换回官方底包时省略 TIRTC_BASE_PROFILE 参数。
+
+```bash
+make build PROJECT=NT26FxDx_OpenKit APP_VARIANT=lite BUILD_MODE=demo DEMO_NAME=tirtc_app MODEM=NT26F6D0 MODEMPKG=F6D_D TIRTC_BASE_PROFILE=f6d-d-20261207
+make build PROJECT=NT26FxDx_OpenKit APP_VARIANT=pro BUILD_MODE=tirtc TIRTC_ASSET_INSTALLER=n MODEM=NT26F6D0 MODEMPKG=F6D_D TIRTC_BASE_PROFILE=f6d-d-20261207
+```
+
+旧脚本若报错 This standalone board port is verified only against F6D_D，请确认使用目标产品的入口，并显式传入 MODEM=NT26F6D0 和 MODEMPKG=F6D_D。测试底包改变了应用和内部文件系统位置，跨底包应按设备型号用完整包迁移并先备份数据。现有网页烧录和仅 APP 更新流程仍使用各自支持的布局。
+
+#### 自定义应用与内部文件系统分区
+
+可在选定的配套底包上调整应用区和内部文件系统的边界。将该底包的 `partition_info.txt` 复制到 SDK 根目录，例如命名为 `partition.local.txt`。只编辑 `appsdk` 的 `Size`、`VSize` 和 `fs` 的 `Start`、`Size`、`VStart`、`VSize`。两段必须保持相邻并按 4 KiB 对齐，内部文件系统至少保留 8 KiB，其他字段保持原值。填写期望的最终分区值。PM Pro 只在未指定自定义分区时使用默认的 300 KiB 扩容。
+
+在 SDK 根目录设置 `TIRTC_PARTITION_LAYOUT`，再运行目标产品的 `build.bat`。路径可相对 SDK 根目录，也可使用 `C:/dev/partition.local.txt` 形式的 Windows 绝对路径。下面以 Lite 为例。
+
+```powershell
+$env:TIRTC_PARTITION_LAYOUT = 'partition.local.txt'
+.\examples\NT26FxDx_OpenKit\TiRTC-EC718PM-Lite\build.bat
+Remove-Item Env:TIRTC_PARTITION_LAYOUT
+```
+
+自定义布局的构建及固件目录带有 `_layout_<id>` 后缀，与标准产物分开。仅 APP 更新要求设备使用匹配的布局。内部文件系统的位置或容量有变化时，先备份数据，再按已验证的流程迁移。
+
 ## 从使用到开发
 
 三款产品在同一份 SDK 下各有应用代码、板级配置和编译输出。

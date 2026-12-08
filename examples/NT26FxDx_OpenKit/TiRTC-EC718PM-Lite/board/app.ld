@@ -1,9 +1,9 @@
 #include "mem_map.h"
 
 /* The package and filesystem layout must stay on the audited F6D_D map. */
-ASSERT(PKGFLXAPP_APP0_LNA == 0xAA6000, "TiRTC lite: unexpected F6D_D application address")
-ASSERT(PKGFLXAPP_APP0_SIZE == 0xCB000, "TiRTC lite: unexpected application capacity")
-ASSERT(PKGFLXFS_IMG_ADDR == 0x371000 && PKGFLXFS_IMG_SIZE == 0x73000,
+ASSERT(PKGFLXAPP_APP0_LNA == TIRTC_LITE_APP_ADDRESS, "TiRTC lite: unexpected F6D_D application address")
+ASSERT(PKGFLXAPP_APP0_SIZE == TIRTC_LITE_APP_CAPACITY, "TiRTC lite: unexpected application capacity")
+ASSERT(PKGFLXFS_IMG_ADDR == TIRTC_LITE_FS_ADDRESS && PKGFLXFS_IMG_SIZE == TIRTC_LITE_FS_CAPACITY,
        "TiRTC lite: internal filesystem layout changed; review migration before building")
 
 MEMORY
