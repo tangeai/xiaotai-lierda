@@ -202,16 +202,66 @@ static void leave(uint8_t op)
     liot_rtos_exit_critical();
 }
 
+#if TIRTC_RECORDER
+/* Only an explicitly retired capture lease may be retried. An owner that
+ * is still in use or a different generation must never be released. */
+static demo_ai_audio_lease_t s_retired_capture;
+static bool s_capture_cleanup;
+static bool s_recorder_sealed;
+#if TIRTC_RECORDER_DMA
+static bool s_recorder_rx_retire;
+static bool recorder_dma_open(void);
+#endif
+static unsigned s_recorder_timeouts;
+
+void demo_ai_audio_defer_recorder(const demo_ai_audio_lease_t *lease)
+{
+    liot_rtos_enter_critical();
+    if (lease && lease->owner==DEMO_AI_AUDIO_OWNER_RECORDER && lease_valid(lease))
+        s_retired_capture=*lease;
+    liot_rtos_exit_critical();
+}
+
+void demo_ai_audio_retry_recorder(void)
+{
+    liot_rtos_enter_critical();
+    if (s_capture_cleanup || !s_retired_capture.generation ||
+        !lease_valid(&s_retired_capture) || s_active) {
+        liot_rtos_exit_critical();
+        return;
+    }
+    demo_ai_audio_lease_t retired=s_retired_capture;
+    uint32_t generation=retired.generation;
+    s_capture_cleanup=true;
+    liot_rtos_exit_critical();
+    if (!demo_ai_audio_stop(&retired)) (void)demo_ai_audio_release(&retired);
+    liot_rtos_enter_critical();
+    if (s_retired_capture.generation==generation && !lease_valid(&s_retired_capture))
+        s_retired_capture=(demo_ai_audio_lease_t)DEMO_AI_AUDIO_LEASE_INIT;
+    s_capture_cleanup=false;
+    liot_rtos_exit_critical();
+}
+#endif
+
 int demo_ai_audio_acquire(demo_ai_audio_owner_e owner, demo_ai_audio_lease_t *lease)
 {
     int result = 0;
     if (!lease || owner <= DEMO_AI_AUDIO_OWNER_NONE || owner >= DEMO_AI_AUDIO_OWNER_COUNT)
         return DEMO_AI_AUDIO_ERR_INVALID_LEASE;
+#if TIRTC_RECORDER
+    demo_ai_audio_retry_recorder();
+#endif
     liot_rtos_enter_critical();
     if (s_audio_owner != DEMO_AI_AUDIO_OWNER_NONE) result = DEMO_AI_AUDIO_ERR_BUSY;
     else {
         if (++s_audio_generation == 0) ++s_audio_generation;
         s_audio_owner = owner;
+#if TIRTC_RECORDER
+        if (owner==DEMO_AI_AUDIO_OWNER_RECORDER) {
+            s_recorder_sealed=false;
+            s_recorder_timeouts=0;
+        }
+#endif
 #if WX_PLAY_SINK_DIAG
         if (owner == DEMO_AI_AUDIO_OWNER_WECHAT)
             memset(&s_wx_sink, 0, sizeof(s_wx_sink));
@@ -232,6 +282,9 @@ int demo_ai_audio_release(demo_ai_audio_lease_t *lease)
     int result = 0;
     liot_rtos_enter_critical();
     if (!lease_valid(lease)) result = DEMO_AI_AUDIO_ERR_INVALID_LEASE;
+#if TIRTC_RECORDER_DMA
+    else if (recorder_dma_open()) result = DEMO_AI_AUDIO_ERR_BUSY;
+#endif
     else if (s_active || (s_audio_ready && !s_stopped)) result = DEMO_AI_AUDIO_ERR_BUSY;
     else {
         s_audio_owner = DEMO_AI_AUDIO_OWNER_NONE;
@@ -454,6 +507,18 @@ static int init_audio(void)
 {
 #if DEMO_AI_AUDIO_AEC_ENABLE
     int result;
+#if TIRTC_RECORDER
+    /* The stream may still belong to the SDK after a missing first PCM.
+     * Never reconfigure it or start a second stream across its stop barrier. */
+    if (s_recorder_rx_reset) {
+        uint32_t started=liot_rtos_get_running_time();
+        while (s_recorder_rx_reset) {
+            if ((uint32_t)(liot_rtos_get_running_time()-started)>=AEC_START_TIMEOUT_MS)
+                return AEC_ERR_TIMEOUT;
+            liot_rtos_task_sleep_ms(1U);
+        }
+    }
+#endif
     if (s_aec_fault) return AEC_ERR_FAULT;
     if (s_audio_ready) {
         if (!s_stopped) return apply_levels();
@@ -565,6 +630,11 @@ int demo_ai_audio_init(const demo_ai_audio_lease_t *lease)
     return result;
 }
 
+#if TIRTC_RECORDER_DMA
+#include "recorder_dma.inc"
+static bool recorder_dma_open(void) { return s_rec_dma.open; }
+#endif
+
 int demo_ai_audio_prepare_session(const demo_ai_audio_lease_t *lease, uint8_t speaker, uint8_t mic)
 {
     int result = enter(lease, OP_CONTROL, false);
@@ -581,6 +651,11 @@ int demo_ai_audio_prepare_session(const demo_ai_audio_lease_t *lease, uint8_t sp
     }
     s_speaker_level = clamp(speaker);
     s_mic_level = clamp(mic);
+#if TIRTC_RECORDER_DMA
+    if (lease->owner == DEMO_AI_AUDIO_OWNER_RECORDER)
+        result = speaker ? -1 : recorder_dma_start(s_mic_level);
+    else
+#endif
     result = init_audio();
     leave(OP_CONTROL);
     return result;
@@ -651,6 +726,21 @@ int demo_ai_audio_record_20ms(const demo_ai_audio_lease_t *lease,
 int demo_ai_audio_record_20ms(const demo_ai_audio_lease_t *lease,
     int16_t pcm[DEMO_AI_AUDIO_FRAME_SAMPLES])
 {
+#if TIRTC_RECORDER_DMA
+    if (lease && lease->owner == DEMO_AI_AUDIO_OWNER_RECORDER) {
+        int rc = enter(lease, OP_RECORD, false);
+        if (rc) return rc;
+        rc = pcm ? recorder_dma_read(pcm) : -1;
+        leave(OP_RECORD);
+        return rc;
+    }
+#elif TIRTC_RECORDER
+    /* Reuse the bounded ISR capture ring while the recorder owns the codec. */
+    if (lease && lease->owner == DEMO_AI_AUDIO_OWNER_RECORDER) {
+        uint32_t captured_ms;
+        return audio_record_20ms(lease, pcm, &captured_ms);
+    }
+#endif
     return audio_record_20ms(lease,pcm,NULL);
 }
 
@@ -900,6 +990,13 @@ int demo_ai_audio_stop(const demo_ai_audio_lease_t *lease)
     int result = enter(lease, OP_CONTROL, false);
     if (result) return result;
     discard_capture_buffer();
+#if TIRTC_RECORDER_DMA
+    if (lease->owner == DEMO_AI_AUDIO_OWNER_RECORDER && s_rec_dma.open) {
+        result = recorder_dma_stop();
+        leave(OP_CONTROL);
+        return result;
+    }
+#endif
     if (s_audio_ready && !s_stopped) {
 #if DEMO_AI_AUDIO_AEC_ENABLE
         capture_report(liot_rtos_get_running_time(), true);
@@ -926,6 +1023,94 @@ int demo_ai_audio_stop(const demo_ai_audio_lease_t *lease)
         }
 #endif
     }
+#if TIRTC_RECORDER && DEMO_AI_AUDIO_AEC_ENABLE
+    /* A failed prepare never sets s_audio_ready. A stalled input still
+     * needs the same guarded RX stop in that case. No TX was submitted. */
+    if (!result && lease->owner==DEMO_AI_AUDIO_OWNER_RECORDER) {
+        liot_rtos_enter_critical();
+        if (s_aec_running && !s_aec_seen_capture && !s_aec_play_active &&
+            !s_aec_worker_busy && !s_aec_stop_requested && !s_aec_fault &&
+            !s_aec_stopping && !s_aec_retiring) {
+            s_recorder_rx_reset=true;
+        }
+        liot_rtos_exit_critical();
+    }
+#endif
     leave(OP_CONTROL);
     return result;
 }
+
+#if TIRTC_RECORDER
+/* Keep a delayed RX stop on the recorder's time budget, not the next
+ * caller's startup timeout. Retry only a retired recorder lease. Never
+ * clear a DMA fault or restart a stream without a real confirmation. */
+bool demo_ai_audio_settle_recorder(void)
+{
+    uint32_t started=liot_rtos_get_running_time();
+    for (;;) {
+        demo_ai_audio_retry_recorder();
+        liot_rtos_enter_critical();
+        bool waiting=s_audio_owner==DEMO_AI_AUDIO_OWNER_RECORDER;
+#if DEMO_AI_AUDIO_AEC_ENABLE
+        waiting=waiting || s_recorder_rx_reset;
+        bool fault=s_aec_fault;
+#else
+        bool fault=false;
+#endif
+        liot_rtos_exit_critical();
+        if (fault || !waiting) return !fault;
+        if ((uint32_t)(liot_rtos_get_running_time()-started)>=2000U) return false;
+        liot_rtos_task_sleep_ms(10U);
+    }
+}
+
+uint32_t demo_ai_audio_recorder_seal_locked(void)
+{
+#if DEMO_AI_AUDIO_AEC_ENABLE && TIRTC_F9_WX_CAPTURE_RING
+    if (s_audio_owner!=DEMO_AI_AUDIO_OWNER_RECORDER) return 0;
+#if TIRTC_RECORDER_DMA
+    return recorder_dma_seal_locked();
+#else
+    s_recorder_sealed=true;
+    if (s_wx_capture.generation!=s_audio_generation) return 0;
+    s_wx_capture.enabled=false;
+    /* A partial frame has already reserved a slot in wx_capture_push.
+     * Pad the last samples once, never take samples from after Pause. */
+    if (s_wx_capture.partial) {
+        uint32_t slot=(s_wx_capture.read+s_wx_capture.count)%CAPTURE_STORAGE_FRAMES;
+        memset((uint8_t *)s_wx_capture_pcm[slot]+s_wx_capture.partial,0,
+               DEMO_AI_AUDIO_FRAME_BYTES-s_wx_capture.partial);
+        s_wx_capture.ts[slot]=s_wx_capture.next_ms;
+        s_wx_capture.partial=0U;
+        ++s_wx_capture.count;
+        ++s_wx_capture.produced;
+    }
+    return s_wx_capture.count;
+#endif
+#else
+    return 0;
+#endif
+}
+
+uint32_t demo_ai_audio_recorder_lost(const demo_ai_audio_lease_t *lease)
+{
+    uint32_t lost=0;
+#if TIRTC_RECORDER_DMA
+    liot_rtos_enter_critical();
+    if (lease && lease->owner == DEMO_AI_AUDIO_OWNER_RECORDER && lease_valid(lease))
+        lost = s_rec_dma.valid - s_rec_dma.used +
+               (s_rec_dma.error != 0);
+    liot_rtos_exit_critical();
+#elif DEMO_AI_AUDIO_AEC_ENABLE && TIRTC_F9_WX_CAPTURE_RING
+    liot_rtos_enter_critical();
+    if (lease && lease->owner==DEMO_AI_AUDIO_OWNER_RECORDER && lease_valid(lease) &&
+        s_wx_capture.generation==lease->generation)
+        lost=s_wx_capture.overwritten+s_wx_capture.count+(s_wx_capture.partial!=0U)+
+             s_wx_capture.discard_bytes/DEMO_AI_AUDIO_FRAME_BYTES;
+    liot_rtos_exit_critical();
+#else
+    (void)lease;
+#endif
+    return lost;
+}
+#endif

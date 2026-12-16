@@ -1,3 +1,6 @@
+#if TIRTC_RECORDER
+#include "media/audio_device.h"
+#endif
 #include "user_main.h"
 #include "tirtc_port.h"
 #include "tirtc_network.h"
@@ -277,9 +280,32 @@ void user_main(void)
         uint32_t now = liot_rtos_get_running_time();
         int volume_delta = tirtc_keys_poll(now);
         if (ui_ready && volume_delta) (void)tirtc_ui_request_volume_delta(volume_delta);
+#if TIRTC_RECORDER
+        static tirtc_ui_page_t key_origin = TIRTC_PAGE_COUNT;
+        if (ui_ready) {
+            tirtc_ui_page_t page;
+            bool pressed = tirtc_keys_poll_ai_press(now);
+            if (!tirtc_ui_get_rendered_page(&page)) page = TIRTC_PAGE_COUNT;
+            if (pressed) {
+                /* Preserve immediate AI interrupt. A press started during AI
+                 * must not start recording if AI finishes during the hold. */
+                key_origin = (page == TIRTC_PAGE_HOME && !tirtc_ai_has_session() &&
+                              !tirtc_remote_has_session() && !tirtc_calls_has_session()) ||
+                             page == TIRTC_PAGE_RECORDER ? page : TIRTC_PAGE_COUNT;
+                if (page != TIRTC_PAGE_RECORDER) (void)tirtc_ai_interrupt();
+            }
+            if (page != key_origin) key_origin = TIRTC_PAGE_COUNT;
+            if (tirtc_keys_ai_held(now) && key_origin != TIRTC_PAGE_COUNT)
+                tirtc_ui_recorder_hold(key_origin);
+        }
+#else
         if (ui_ready && tirtc_keys_poll_ai_press(now)) (void)tirtc_ai_interrupt();
+#endif
         if ((uint32_t)(now - preferences_tick) < 500U) continue;
         preferences_tick = now;
+#if TIRTC_RECORDER
+        demo_ai_audio_retry_recorder();
+#endif
         /* Cache-only expiry: keep stale bars off screen even if the modem
          * worker is waiting. Run before potentially blocking preference I/O. */
         if (ui_ready) tirtc_network_publish();

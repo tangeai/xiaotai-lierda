@@ -72,6 +72,7 @@ try {
         [Environment]::SetEnvironmentVariable($name, $null, 'Process')
     }
     $makeArgs = @(('BUILDDIR=' + $buildDirectory.Replace('\', '/')),
+                  'TIRTC_RECORDER=y', 'TIRTC_LOCAL_ACK_ENABLE=n',
                   'TIRTC_CALL_MEDIA_DIAGNOSTICS=n', 'TIRTC_VIDEO_PERF_DIAGNOSTICS=n',
                   'TIRTC_F9_CALL_UDP_RCVBUF_BYTES=0', 'TIRTC_AUDIO_AEC_EN=y',
                   'TIRTC_AUDIO_AEC_DELAY=10', 'TIRTC_AUDIO_FREE_GUARD_EN=y')

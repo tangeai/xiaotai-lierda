@@ -7,6 +7,7 @@
 | 利尔达 OpenKit SDK 和板级派生代码 | 依原厂条款使用。`board_compat/` 和 `port/tirtc_port.c` 保留原厂来源及许可 |
 | TiRTC SDK | 由匹配的外部 SDK 提供，遵循 TiRTC SDK 条款。 [SDK 说明](sdk/README.md) |
 | littlefs、Opus、LVGL 和二维码组件 | littlefs 的 [BSD-3-Clause](storage/littlefs/LICENSE.md) 随应用保留。其余组件的许可随外部 SDK 提供 |
+| 录音上传 | TLS 使用 OpenKit 的 mbedTLS 和 [DigiCert Global Root G2 公共根证书](recorder/trust.h)。证书的 SHA-256 摘要见文件头。 |
 | UI 上游和字体 | [UI 上游许可](ui/LICENSE) · [字体来源和授权](ui/tools/font-sources/SOURCE.md) |
 | 本地“我在”提示音资源 | 使用 Windows SAPI 的 Microsoft Huihui Desktop 和 Microsoft Kangkang 离线合成。生成来源、格式和摘要见[语音资源清单](media/local_ack_pcm.metadata.json) |
 | 原始上游说明 | [TiRTC 历史通知](sdk/UPSTREAM_THIRD_PARTY_NOTICES.md) · [运行时许可副本](runtime/LICENSES) |

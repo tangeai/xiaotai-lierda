@@ -89,7 +89,29 @@ endif # F6D_D audio / independent F9D_D audio contract
 ifeq ($(BOARD_PROFILE),nt26f9d0_prodisplay)
 TIRTC_F9_MEDIA_FLAGS := $(if $(filter y,$(TIRTC_CALL_MEDIA_DIAGNOSTICS)),1,0) $(if $(filter y,$(TIRTC_VIDEO_PERF_DIAGNOSTICS)),1,0) $(if $(filter y,$(TIRTC_LOCAL_ACK_ENABLE)),1,0)
 endif
-TIRTC_BUILD_SETTINGS := $(strip $(TIRTC_AUDIO_AEC_EN) $(TIRTC_AUDIO_AEC_DELAY) $(TIRTC_AUDIO_FREE_GUARD_EN) $(TIRTC_F9_MEDIA_FLAGS))
+# The HM Pro release includes the recorder. Application-only builds can opt out.
+TIRTC_RECORDER ?= $(if $(filter nt26f9d0_prodisplay,$(BOARD_PROFILE)),y,n)
+ifneq ($(TIRTC_RECORDER),n)
+ifneq ($(TIRTC_RECORDER),y)
+$(error TIRTC_RECORDER must be y or n)
+endif
+endif
+ifeq ($(TIRTC_RECORDER),y)
+ifneq ($(BOARD_PROFILE)/$(TIRTC_AUDIO_AEC_EN),nt26f9d0_prodisplay/y)
+$(error HM recorder needs F9D_D and the AEC capture worker)
+endif
+CFLAGS_DEFS += -DTIRTC_RECORDER=1 -DTIRTC_RECORDER_DMA=1
+LDFLAGS += -Wl,--wrap=Liot_I2sInit
+# Recorder-only Thumb entries for halI2cInit/DeInit. The base ELF is
+# pinned by boards/f9d_d/abi.mk. Never use them with a different image.
+ifneq ($(word 1,$(shell sha256sum "$(BASEPKG_MDM_DIR)/ap_lierda_app.elf")),9a207e256c2ef91eb98dc09e094a729275aa02118d073bd0d0baef1173462815)
+$(error The recorder requires the verified F9D_D 1.7.0 control bus ABI)
+endif
+LDFLAGS += -Wl,--defsym=recorder_bus_acquire=0x0092d5e1
+LDFLAGS += -Wl,--defsym=recorder_bus_release=0x0092d695
+CFLAGS_INC += -I $(TOP)/components/thirdparty/mbedtls
+endif
+TIRTC_BUILD_SETTINGS := $(strip $(if $(filter y,$(TIRTC_RECORDER)),recorder) $(TIRTC_AUDIO_AEC_EN) $(TIRTC_AUDIO_AEC_DELAY) $(TIRTC_AUDIO_FREE_GUARD_EN) $(TIRTC_F9_MEDIA_FLAGS))
 TIRTC_AEC_STAMP := $(BUILDDIR)/pro_aec_config.h
 # The bundled shell has read/test built-ins but does not include cmp.
 TIRTC_AEC_STAMP_UPDATE := $(shell mkdir -p "$(BUILDDIR)"; tirtc_aec_previous=''; if test -f "$(TIRTC_AEC_STAMP)"; then IFS= read -r tirtc_aec_previous < "$(TIRTC_AEC_STAMP)"; fi; if test "$$tirtc_aec_previous" != '$(TIRTC_BUILD_SETTINGS)'; then printf '%s\n' '$(TIRTC_BUILD_SETTINGS)' > "$(TIRTC_AEC_STAMP)"; fi)
@@ -184,6 +206,15 @@ endif
 ifeq ($(TIRTC_AUDIO_FREE_GUARD_EN),y)
 TIRTC_CFILES += $(TOP)/$(TIRTC_DIR)/media/audio_free_guard.c
 endif
+# Keep archive order stable when enabling the recorder on an incremental build.
+ifeq ($(TIRTC_RECORDER),y)
+TIRTC_CFILES += $(TOP)/$(TIRTC_DIR)/recorder/recorder.c \
+                $(TOP)/$(TIRTC_DIR)/recorder/storage.c \
+                $(TOP)/$(TIRTC_DIR)/recorder/ogg.c \
+                $(TOP)/$(TIRTC_DIR)/recorder/upload.c \
+                $(TOP)/$(TIRTC_DIR)/recorder/https.c \
+                $(TOP)/$(TIRTC_DIR)/recorder/page.c
+endif
 ifeq ($(TIRTC_ASSET_INSTALLER),y)
 # Temporary resource installer uses the same base package / APP region.
 # It contains original resource bytes, with no RTC or UI application linked.
@@ -218,7 +249,7 @@ $(CUSTOM_COBJS): $(TIRTC_AEC_STAMP)
 # The SDK does not load generated .d files; rebuild the adapter when its
 # included AEC implementation changes.
 $(BUILDDIR)/$(TIRTC_DIR)/media/audio_device.o $(BUILDDIR)/$(TIRTC_DIR)/media/audio_device.pp: \
-    $(TOP)/$(TIRTC_DIR)/media/audio_aec.inc
+    $(TOP)/$(TIRTC_DIR)/media/audio_aec.inc $(if $(filter y,$(TIRTC_RECORDER)),$(TOP)/$(TIRTC_DIR)/media/recorder_dma.inc)
 endif
 
 $(BUILDDIR)/$(BINNAME).elf: $(TOP)/$(TIRTC_DIR)/tirtc_app.mk

@@ -1,6 +1,9 @@
 /* Modern product UI based on starter_product (f7186630), not legacy main/ui.
  * One LVGL owner, fixed copy-in mailboxes; hardware remains in ../port. */
 #include "ui_internal.h"
+#if TIRTC_RECORDER
+#include "../recorder/recorder.h"
+#endif
 #include "font/tirtc_font_digits_48.h"
 #include "ui_face.h"
 #include "tirtc_video_draw.h"
@@ -79,6 +82,16 @@ static struct {
     bool seen, wechat, mic_visible, pending, watching;
 } voice_repaint;
 static int pending_page = -1;
+#if TIRTC_RECORDER
+static int recorder_origin = -1;
+
+void tirtc_ui_recorder_hold(tirtc_ui_page_t origin)
+{
+    tirtc_ui_platform_lock();
+    recorder_origin = (int)origin;
+    tirtc_ui_platform_unlock();
+}
+#endif
 static tirtc_ui_action_cb_t backend;
 static void *backend_context;
 /* Direct LSPI DMA requires four-byte alignment for either mailbox slot. */
@@ -116,6 +129,9 @@ static const char *const page_names[TIRTC_PAGE_COUNT] = {
  "表情首页", "时钟首页", "更多功能", "通讯录", "联系人", "待机表情",
  "表情预览", "设备设置", "网络信息", "绑定设备", "通话", "通话结束",
  "运行状态", "多人对讲", "房间设置", "远程监控"
+#if TIRTC_RECORDER
+ , "AI录音笔"
+#endif
 };
 static const char *const expression_names[] = {
  "中性", "开心", "大笑", "逗趣", "难过", "生气", "哭泣", "喜爱",
@@ -493,6 +509,9 @@ static bool apply_network(void)
 }
 int tirtc_ui_request_page(tirtc_ui_page_t page)
 {
+#if TIRTC_RECORDER
+    if (page == TIRTC_PAGE_RECORDER) return -2;
+#endif
     if ((unsigned)page >= TIRTC_PAGE_COUNT) return -2;
     tirtc_ui_platform_lock(); pending_page = page; tirtc_ui_platform_unlock(); return 0;
 }
@@ -1298,6 +1317,9 @@ static void render_page(void)
         (void)ui_label(ui_screen, ui_state.call_message[0] ? ui_state.call_message : "通话已结束", 16, 88, 288, UI_TEXT);
         (void)route("返回首页", 8, 192, 304, 44, TIRTC_PAGE_HOME); break;
     case TIRTC_PAGE_BINDING: render_binding(); break;
+#if TIRTC_RECORDER
+    case TIRTC_PAGE_RECORDER: rec_ui_render(); break;
+#endif
     default: (void)ui_pages_render(ui_page); break;
     }
     ui_face_pause(asleep || qr_layer != NULL); needs_render = false;
@@ -1366,6 +1388,9 @@ static void refresh_home(void)
 }
 static void refresh_dynamic(uint32_t now, bool changed)
 {
+#if TIRTC_RECORDER
+    if (ui_page == TIRTC_PAGE_RECORDER) rec_ui_update(now);
+#endif
     text_if_changed(clock_label, display_clock());
     bool signal_ready = ui_state.network_status_valid && ui_state.network_connected &&
         ui_state.sim_state == TIRTC_SIM_READY &&
@@ -1497,6 +1522,9 @@ static void update_sleep(void)
         tirtc_port_set_brightness(100); ui_face_pause(qr_layer != NULL);
     }
     bool active = setup_active || ui_state.ai_active || ui_state.room.connected || remote_session_active() ||
+#if TIRTC_RECORDER
+        ui_page == TIRTC_PAGE_RECORDER ||
+#endif
         (ui_state.call_state >= TIRTC_CALL_OUTGOING && ui_state.call_state <= TIRTC_CALL_CONNECTED);
     if (active || qr_layer || ui_pointer_busy()) last_interaction = now;
     if (!asleep && !active && !qr_layer && ui_state.sleep_minutes &&
@@ -1668,6 +1696,10 @@ void tirtc_ui_process(void)
         if (apply_platform()) changed = true;
         page = pending_page; pending_page = -1;
     }
+#if TIRTC_RECORDER
+    int held = recorder_origin;
+    recorder_origin = -1;
+#endif
     /* Privacy status and generation must be current even under a held touch.
      * Remote widget rebuilds/refreshes still wait for pointer release. */
     if (apply_remote()) changed = true;
@@ -1734,6 +1766,28 @@ void tirtc_ui_process(void)
         return_to_room_after_call = false;
     }
     if (!busy) page = setup_target(page);
+#if TIRTC_RECORDER
+    /* A hold belongs to its original page. Never carry it across a transition. */
+    if (ui_page == TIRTC_PAGE_RECORDER) {
+        if (held == TIRTC_PAGE_RECORDER) rec_hold();
+        rec_view_t current;
+        rec_view(&current);
+        if (!busy && page < 0 && current.state == REC_IDLE) page = TIRTC_PAGE_HOME;
+        if (!busy && page >= 0 && page != (int)ui_page && !rec_page_lost()) {
+            /* Retry without blocking LVGL or replacing a newer request. */
+            tirtc_ui_platform_lock();
+            if (pending_page < 0) pending_page = page;
+            tirtc_ui_platform_unlock();
+            page = -1;
+        }
+    } else if (held == TIRTC_PAGE_HOME && ui_page == TIRTC_PAGE_HOME && page < 0 &&
+               !busy && !asleep && !setup_active && !qr_layer && !ui_state.ai_active &&
+               !ai_pending.active && !remote_session_active() && !ui_state.room.connected) {
+        const char *error = rec_open();
+        if (error) ui_notice(error);
+        else page = TIRTC_PAGE_RECORDER;
+    }
+#endif
     if (page >= 0 && page != (int)ui_page && !busy && ai_live &&
         (ui_state.ai_active || ai_pending.active) &&
         page != TIRTC_PAGE_HOME && page != TIRTC_PAGE_CLOCK &&

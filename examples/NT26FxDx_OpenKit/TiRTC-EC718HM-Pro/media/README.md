@@ -1,6 +1,6 @@
 # 音频设备和编解码
 
-AI、微信电话、设备电话、实时查看和房间共用 ES8311 录放硬件。引脚和供电由板级配置和显示端口管理。模块接口定义在 [audio_device.h](audio_device.h)，板级入口见 [F9D_D 配置](../boards/f9d_d/README.md)。
+AI、录音笔、微信电话、设备电话、实时查看和房间共用 ES8311 录放硬件。引脚和供电由板级配置和显示端口管理。模块接口定义在 [audio_device.h](audio_device.h)，板级入口见 [F9D_D 配置](../boards/f9d_d/README.md)。
 
 ## 媒体格式
 
@@ -18,6 +18,8 @@ AI、微信电话、设备电话、实时查看和房间共用 ES8311 录放硬�
 1. 业务用 owner 和 generation 申请音频租约，再由 `prepare_session()` 初始化或复用 codec、提交音量和麦克风增益。
 2. 唯一采集者和唯一播放生产者通过有界缓冲收发 PCM。业务层负责网络编解码、抖动缓冲和播放节奏。
 3. 停止时先关闭新输入，等待进行中的调用，再停止和释放租约。SDK 返回 BUSY 时，保留在途资源并按原流程重试。
+
+[AI 录音笔](../recorder/recorder.c) 单独使用 [I2S DMA 采集](recorder_dma.inc)，编码为 16 kHz 单声道、16 kbps Opus。录音页退出前释放音频资源。通话仍使用原有的 3A 采播路径。
 
 HM Pro 构建要求 `TIRTC_AUDIO_AEC_EN=y`，使用 `F9D_D` 的 3A 后端连续采播。播放队列暂满时，保留未接受的整块 PCM 再重试。出声、响度与噪声需在目标硬件上验证。 [板级音频配置](../boards/f9d_d/audio.mk)
 

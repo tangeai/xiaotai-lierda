@@ -75,6 +75,9 @@ typedef enum
 #ifdef HWDEMO_GROUP_ROOM_EN
     DEMO_AI_AUDIO_OWNER_GROUP_ROOM,
 #endif
+#if TIRTC_RECORDER
+    DEMO_AI_AUDIO_OWNER_RECORDER,
+#endif
     DEMO_AI_AUDIO_OWNER_COUNT
 } demo_ai_audio_owner_e;
 
@@ -101,6 +104,21 @@ int demo_ai_audio_acquire(demo_ai_audio_owner_e owner,
  * Stop new inputs, wait for the media worker, stop(), then release(). */
 int demo_ai_audio_release(demo_ai_audio_lease_t *lease);
 bool demo_ai_audio_lease_is_valid(const demo_ai_audio_lease_t *lease);
+#if TIRTC_RECORDER
+#define DEMO_AI_AUDIO_RECORDER_FRAMES 128U
+#define DEMO_AI_AUDIO_RECORDER_MISS_LIMIT 20U
+/* Recorder task or UI, with interrupts masked. Stop admission and return
+ * the number of PCM frames still owned by the current recorder lease. */
+uint32_t demo_ai_audio_recorder_seal_locked(void);
+void demo_ai_audio_defer_recorder(const demo_ai_audio_lease_t *lease);
+void demo_ai_audio_retry_recorder(void);
+#if TIRTC_RECORDER_DMA
+void demo_ai_audio_recorder_sync_window(void);
+#endif
+/* Recorder worker only, after its final PCM and Flash queue have drained. */
+bool demo_ai_audio_settle_recorder(void);
+uint32_t demo_ai_audio_recorder_lost(const demo_ai_audio_lease_t *lease);
+#endif
 #if TIRTC_F9_AV_FOCUS && DEMO_AI_AUDIO_AEC_ENABLE
 /* Call-control task only, while it exclusively owns the audio lease. */
 int demo_ai_audio_set_av_focus(const demo_ai_audio_lease_t *lease, bool enabled);

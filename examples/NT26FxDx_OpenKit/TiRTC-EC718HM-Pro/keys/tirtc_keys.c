@@ -21,6 +21,17 @@ static uint32_t s_candidate_since, s_repeat_due;
 static bool s_ai_initialized;
 static uint8_t s_ai_candidate = KEY_INVALID, s_ai_stable = KEY_INVALID;
 static uint32_t s_ai_candidate_since;
+#if TIRTC_RECORDER
+static uint32_t s_key2_start;
+static bool s_key2_armed;
+bool tirtc_keys_ai_held(uint32_t now_ms)
+{
+    if (!s_key2_armed || s_ai_stable != L_IO_LOW || s_ai_candidate != L_IO_LOW ||
+        now_ms - s_key2_start < 1500U) return false;
+    s_key2_armed = false;
+    return true;
+}
+#endif
 
 static void ai_key_wakeup(void *arg) { (void)arg; }
 
@@ -41,6 +52,9 @@ bool tirtc_keys_poll_ai_press(uint32_t now_ms)
     liot_gpiolvl_e level = Liot_WakeupPadGetLevel(L_WAKEUPAD_0);
     if (level != L_IO_LOW && level != L_IO_HIGH) {
         s_ai_candidate = s_ai_stable = KEY_INVALID;
+#if TIRTC_RECORDER
+        s_key2_armed = false;
+#endif
         return false;
     }
     if (s_ai_candidate != (uint8_t)level) {
@@ -53,6 +67,10 @@ bool tirtc_keys_poll_ai_press(uint32_t now_ms)
         return false;
     bool pressed = s_ai_stable == L_IO_HIGH && level == L_IO_LOW;
     s_ai_stable = s_ai_candidate;
+#if TIRTC_RECORDER
+    s_key2_armed = pressed;
+    s_key2_start = now_ms;
+#endif
     return pressed;
 }
 

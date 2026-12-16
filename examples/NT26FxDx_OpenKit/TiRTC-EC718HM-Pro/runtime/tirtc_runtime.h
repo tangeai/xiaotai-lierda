@@ -327,6 +327,10 @@ void demo_tirtc_require_restart(int error);
  * remains owned by each existing feature state machine. */
 bool demo_tirtc_admission_try_enter(void);
 void demo_tirtc_admission_leave(void);
+#if TIRTC_RECORDER
+bool demo_tirtc_recorder_reserve(void);
+void demo_tirtc_recorder_release(void);
+#endif
 
 /* Wait for deferred rejection disconnects to finish releasing SDK handles. */
 bool demo_tirtc_wait_connections_idle(uint32_t timeout_ms);

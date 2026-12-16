@@ -59,6 +59,9 @@ static volatile uint32_t s_aec_capture_bytes, s_aec_capture_epoch;
 static volatile uint32_t s_aec_epoch;
 static volatile bool s_aec_stop_requested, s_aec_fault, s_aec_worker_busy;
 static volatile bool s_aec_stopping;
+#if TIRTC_RECORDER
+static volatile bool s_recorder_rx_reset;
+#endif
 static bool s_aec_retiring; /* held until release commits the owner change */
 static uint32_t s_aec_read, s_aec_count, s_aec_primed;
 static uint32_t s_aec_next_feed, s_aec_play_until;
@@ -121,13 +124,24 @@ static void aec_service_levels(void)
 /* Keep Lite's eight-frame drop-oldest policy. ISR writes and task reads of
  * this FIFO are serialized by the task's interrupt-masking critical section. */
 #define WX_CAPTURE_FRAMES 8U
+#if TIRTC_RECORDER
+/* Local Flash commits can take several hundred ms. Give only the recorder
+ * 2.56 s of PCM slack. Calls retain the original eight-slot latency limit
+ * and the ISR input bound is unchanged for every owner. */
+#define CAPTURE_STORAGE_FRAMES DEMO_AI_AUDIO_RECORDER_FRAMES
+#define CAPTURE_RING_FRAMES (s_audio_owner == DEMO_AI_AUDIO_OWNER_RECORDER ? \
+                             CAPTURE_STORAGE_FRAMES : WX_CAPTURE_FRAMES)
+#else
+#define CAPTURE_STORAGE_FRAMES WX_CAPTURE_FRAMES
+#define CAPTURE_RING_FRAMES WX_CAPTURE_FRAMES
+#endif
 /* Absorb timer jitter without labeling a missing 20 ms PCM block as
  * already captured. Preserve the observed timestamp of a sparse callback. */
 #define WX_CAPTURE_PTS_JITTER_MS 2
 static __attribute__((aligned(16))) int16_t
-    s_wx_capture_pcm[WX_CAPTURE_FRAMES][DEMO_AI_AUDIO_FRAME_SAMPLES];
+    s_wx_capture_pcm[CAPTURE_STORAGE_FRAMES][DEMO_AI_AUDIO_FRAME_SAMPLES];
 static struct {
-    uint32_t generation, epoch, next_ms, ts[WX_CAPTURE_FRAMES];
+    uint32_t generation, epoch, next_ms, ts[CAPTURE_STORAGE_FRAMES];
     uint32_t produced, overwritten, discard_bytes;
 #if TIRTC_CALL_MEDIA_DIAGNOSTICS
     uint32_t callbacks, input_bytes, max_bytes, max_gap_ms, last_callback_ms;
@@ -190,12 +204,12 @@ static void wx_capture_push(const uint8_t *data, uint32_t length)
         }
     }
     while (length) {
-        if (!s_wx_capture.partial && s_wx_capture.count==WX_CAPTURE_FRAMES) {
-            s_wx_capture.read=(s_wx_capture.read+1U)%WX_CAPTURE_FRAMES;
+        if (!s_wx_capture.partial && s_wx_capture.count==CAPTURE_RING_FRAMES) {
+            s_wx_capture.read=(s_wx_capture.read+1U)%CAPTURE_RING_FRAMES;
             --s_wx_capture.count;
             ++s_wx_capture.overwritten;
         }
-        const uint32_t slot=(s_wx_capture.read+s_wx_capture.count)%WX_CAPTURE_FRAMES;
+        const uint32_t slot=(s_wx_capture.read+s_wx_capture.count)%CAPTURE_RING_FRAMES;
         const uint32_t room=DEMO_AI_AUDIO_FRAME_BYTES-s_wx_capture.partial;
         const uint32_t take=length<room?length:room;
         memcpy((uint8_t *)s_wx_capture_pcm[slot]+s_wx_capture.partial,data,take);
@@ -261,6 +275,52 @@ static void aec_record_callback(uint8_t *data, uint16_t length)
     }
 }
 
+#if TIRTC_RECORDER
+/* RX-only recovery runs on the existing audio worker. Never stop playback
+ * or restart capture from here. The next owner starts a fresh RX stream
+ * only after the SDK has actually released the previous one. */
+static void aec_recover_recorder_rx(void)
+{
+    int error=0;
+    liot_rtos_enter_critical();
+    bool stop=s_aec_running;
+#if TIRTC_RECORDER_DMA
+    /* A recorder mode change must also retire a healthy idle voice RX. */
+    bool keep = !s_recorder_rx_retire;
+    s_recorder_rx_retire = false;
+#else
+    bool keep = true;
+#endif
+    if (stop && s_aec_seen_capture && keep) {
+        /* A late first callback proved that the idle engine is healthy. */
+        s_recorder_rx_reset=false;
+        liot_rtos_exit_critical();
+        return;
+    }
+    s_aec_worker_busy=true;
+    s_aec_running=false;
+    liot_rtos_exit_critical();
+    if (stop) {
+#if defined(TIRTC_AUDIO_FREE_GUARD_ENABLE) && TIRTC_AUDIO_FREE_GUARD_ENABLE
+        demo_audio_free_guard_begin_stop();
+#endif
+        error=Liot_AudioRecordStreamStop()!=L_AUD_ERR_SUCCESS;
+    }
+#if defined(TIRTC_AUDIO_FREE_GUARD_ENABLE) && TIRTC_AUDIO_FREE_GUARD_ENABLE
+    /* Return to the scheduler while the handshake is outstanding. A late
+     * confirmation must not be turned into a permanent ownership fault. */
+    if (!error && demo_audio_free_guard_rx_pending()) return;
+    if (!error) error=demo_audio_free_guard_reclaim();
+#endif
+    liot_rtos_enter_critical();
+    if (error) s_aec_fault=true; /* Real DMA ownership failure: fail closed. */
+    s_aec_worker_busy=false;
+    s_recorder_rx_reset=false;
+    liot_rtos_exit_critical();
+    if (error) liot_trace("[REC] RX stop ownership error\r\n");
+}
+#endif
+
 /* Only this worker calls the potentially blocking vendor playback APIs.
  * Pacing bounds normal SDK backlog; a stalled SDK cannot block the network
  * caller. Cancellation mutes first and never kills a thread in vendor code. */
@@ -270,6 +330,12 @@ static void aec_worker_step(void)
     uint32_t submit_samples = AEC_CHUNK_SAMPLES;
     bool stop, failed = false;
     Liot_AudErr_e ret;
+#if TIRTC_RECORDER
+    if (s_recorder_rx_reset) {
+        aec_recover_recorder_rx();
+        return;
+    }
+#endif
     aec_service_levels();
     now = liot_rtos_get_running_time();
     liot_rtos_enter_critical();
@@ -464,6 +530,12 @@ static int aec_start(void)
     if (s_aec_levels_mutex == NULL) {
         ret = liot_rtos_mutex_create(&s_aec_levels_mutex);
         if (ret != 0 || s_aec_levels_mutex == NULL) {
+#if TIRTC_RECORDER
+            /* No stream or lock was acquired. A temporary allocation
+             * failure in the optional recorder must not disable calls. */
+            if (s_audio_owner==DEMO_AI_AUDIO_OWNER_RECORDER && !s_aec_levels_mutex)
+                return AEC_ERR_FAULT;
+#endif
             s_aec_fault = true;
             return AEC_ERR_FAULT;
         }
@@ -472,6 +544,10 @@ static int aec_start(void)
         ret = liot_rtos_task_create(&s_aec_task, 4096U, 12U, "pro_aec",
                                    aec_worker, NULL);
         if (ret != 0 || s_aec_task == NULL) {
+#if TIRTC_RECORDER
+            if (s_audio_owner==DEMO_AI_AUDIO_OWNER_RECORDER && !s_aec_task)
+                return AEC_ERR_FAULT;
+#endif
             s_aec_fault = true;
             return AEC_ERR_FAULT;
         }
@@ -484,6 +560,14 @@ static int aec_start(void)
                    ret, (unsigned long)liot_rtos_get_running_time());
         if (ret != L_AUD_ERR_SUCCESS) {
             s_aec_running = false;
+#if TIRTC_RECORDER && TIRTC_BOARD_NT26F9D0
+            /* F9D_D returns these before audioAppStartRecord. Retiring
+             * the failed recorder must not poison the next audio owner. */
+            if (s_audio_owner==DEMO_AI_AUDIO_OWNER_RECORDER && !s_aec_seen_capture &&
+                !s_aec_play_active && !s_aec_retiring && !s_aec_stop_requested &&
+                (ret==L_AUD_ERR_NOMEM || ret==L_AUD_ERR_TIMEOUT || ret==L_AUD_ERR_EXECUTE))
+                return ret==L_AUD_ERR_TIMEOUT ? AEC_ERR_TIMEOUT : AEC_ERR_FAULT;
+#endif
             s_aec_fault = true;
             return AEC_ERR_FAULT;
         }
@@ -491,6 +575,13 @@ static int aec_start(void)
     started = liot_rtos_get_running_time();
     while (!s_aec_seen_capture && !s_aec_fault) {
         if ((uint32_t)(liot_rtos_get_running_time() - started) >= AEC_START_TIMEOUT_MS) {
+#if TIRTC_RECORDER
+            /* A late callback can still prove RX is alive. The recorder
+             * stop path retires it via the worker if it stays silent. */
+            if (s_audio_owner==DEMO_AI_AUDIO_OWNER_RECORDER && !s_aec_play_active &&
+                !s_aec_retiring && !s_aec_stop_requested && !s_aec_fault)
+                return AEC_ERR_TIMEOUT;
+#endif
             s_aec_running = false;
             s_aec_fault = true;
             return AEC_ERR_TIMEOUT;
@@ -570,6 +661,23 @@ static int aec_stop(const demo_ai_audio_lease_t *lease)
         liot_rtos_exit_critical();
         return 0;
     }
+#if TIRTC_RECORDER
+    /* A muted recorder never submitted TX. Apply the same capture-only
+     * stop as the worker without waiting for an idle playback task. The
+     * RX engine remains warm and its mailbox was invalidated above. */
+    if (lease->owner==DEMO_AI_AUDIO_OWNER_RECORDER && !s_speaker_level &&
+        !s_aec_play_active && !s_aec_worker_busy && !s_aec_retiring &&
+        !s_aec_capture_call_busy && !s_aec_stop_requested && !s_aec_fault) {
+        s_aec_primed=0U;
+        s_aec_partial_waiting=false;
+#if TIRTC_BOARD_NT26F9D0
+        s_aec_wx_prefilled=false;
+#endif
+        s_levels_dirty=true;
+        liot_rtos_exit_critical();
+        return 0;
+    }
+#endif
     s_aec_stopping = true;
     s_levels_dirty = true;
     liot_rtos_exit_critical();
@@ -630,11 +738,18 @@ static int aec_record(const demo_ai_audio_lease_t *lease, int16_t *pcm)
     epoch = s_aec_epoch;
 #if TIRTC_F9_WX_CAPTURE_RING
     const bool wx_ring=capture_ms && s_mic_level && (lease->owner==DEMO_AI_AUDIO_OWNER_WECHAT
+#if TIRTC_RECORDER
+        || lease->owner==DEMO_AI_AUDIO_OWNER_RECORDER
+#endif
 #if TIRTC_F9_DEV_VIDEO_AUDIO
         || lease->owner==DEMO_AI_AUDIO_OWNER_DEVICE
 #endif
         );
-    if (wx_ring && !s_wx_capture.enabled) {
+    if (wx_ring && !s_wx_capture.enabled
+#if TIRTC_RECORDER
+        && !(lease->owner==DEMO_AI_AUDIO_OWNER_RECORDER && s_recorder_sealed)
+#endif
+    ) {
         wx_capture_clear_locked();
         if (s_wx_capture.generation!=lease->generation) {
             s_wx_capture.generation=lease->generation;
@@ -668,9 +783,13 @@ static int aec_record(const demo_ai_audio_lease_t *lease, int16_t *pcm)
             const uint32_t slot=s_wx_capture.read;
             memcpy(s_record_frame,s_wx_capture_pcm[slot],DEMO_AI_AUDIO_FRAME_BYTES);
             *capture_ms=s_wx_capture.ts[slot];
-            s_wx_capture.read=(slot+1U)%WX_CAPTURE_FRAMES;
+            s_wx_capture.read=(slot+1U)%CAPTURE_RING_FRAMES;
             --s_wx_capture.count;
             ret=0;
+#if TIRTC_RECORDER
+        } else if (wx_ring && lease->owner==DEMO_AI_AUDIO_OWNER_RECORDER && s_recorder_sealed) {
+            ret=AEC_ERR_TIMEOUT; /* Empty frozen FIFO. No wait for new PCM. */
+#endif
 #endif
         } else if (s_aec_capture_ready) {
             ret = 0;
@@ -679,6 +798,15 @@ static int aec_record(const demo_ai_audio_lease_t *lease, int16_t *pcm)
             liot_rtos_task_sleep_ms(1U);
             continue;
         }
+#if TIRTC_RECORDER && TIRTC_F9_WX_CAPTURE_RING
+        /* A single delayed block must not trigger a hardware stop. */
+        if (wx_ring && lease->owner==DEMO_AI_AUDIO_OWNER_RECORDER && !s_recorder_sealed) {
+            if (!ret) s_recorder_timeouts=0;
+            else if (ret==AEC_ERR_TIMEOUT &&
+                     ++s_recorder_timeouts>=DEMO_AI_AUDIO_RECORDER_MISS_LIMIT)
+                s_aec_seen_capture=false;
+        }
+#endif
         if (s_aec_capture_epoch == epoch) {
             s_aec_capture_waiting = s_aec_capture_ready = false;
         }

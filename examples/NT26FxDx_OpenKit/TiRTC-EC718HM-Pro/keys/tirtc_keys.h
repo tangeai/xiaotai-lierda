@@ -20,4 +20,8 @@ int tirtc_keys_poll(uint32_t now_ms);
 /* KEY2 has independent input initialization and one event per stable press. */
 void tirtc_keys_init_ai(void);
 bool tirtc_keys_poll_ai_press(uint32_t now_ms);
+#if TIRTC_RECORDER
+/* Read immediately after polling KEY2. A hold never repeats until release. */
+bool tirtc_keys_ai_held(uint32_t now_ms);
+#endif
 #endif

@@ -19,7 +19,11 @@ typedef enum {
  TIRTC_PAGE_CONTACT_DETAIL, TIRTC_PAGE_EXPRESSIONS, TIRTC_PAGE_EXPRESSION_PREVIEW,
  TIRTC_PAGE_SETTINGS, TIRTC_PAGE_NETWORK, TIRTC_PAGE_BINDING, TIRTC_PAGE_CALL,
  TIRTC_PAGE_CALL_RESULT, TIRTC_PAGE_DIAGNOSTICS, TIRTC_PAGE_ROOM,
- TIRTC_PAGE_ROOM_FORM, TIRTC_PAGE_REMOTE, TIRTC_PAGE_COUNT
+ TIRTC_PAGE_ROOM_FORM, TIRTC_PAGE_REMOTE,
+#if TIRTC_RECORDER
+ TIRTC_PAGE_RECORDER,
+#endif
+ TIRTC_PAGE_COUNT
 } tirtc_ui_page_t;
 typedef enum {
  TIRTC_ACTION_NONE, TIRTC_ACTION_ENTER_PAGE, TIRTC_ACTION_RETURN_HOME,
@@ -229,6 +233,9 @@ int tirtc_ui_publish_audio_settings(uint8_t volume, uint8_t mic_gain,
                                   bool speaker_enabled, bool mic_enabled);
 /* Physical keys enqueue deltas; the UI task serializes them with touch edits. */
 int tirtc_ui_request_volume_delta(int delta);
+#if TIRTC_RECORDER
+void tirtc_ui_recorder_hold(tirtc_ui_page_t origin);
+#endif
 int tirtc_ui_publish_network(const tirtc_ui_network_t *state);
 int tirtc_ui_publish_resources(const tirtc_ui_resources_t *resources);
 int tirtc_ui_publish_system(const tirtc_ui_system_t *system);

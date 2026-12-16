@@ -32,6 +32,11 @@
 #include "liot_dev.h"
 #include "liot_fs_api.h"
 #include "liot_http.h"
+#if TIRTC_RECORDER
+#include "recorder/transport.h"
+#include "recorder/internal.h"
+static volatile bool s_rec_service;
+#endif
 #include "liot_log.h"
 #include "../tirtc_log.h"
 #include "liot_mqtt_client.h"
@@ -1460,6 +1465,10 @@ static int binding_http_request_timeout_mode(const char *url_string,
                                              bool defer_success_cleanup,
                                              bool *deferred);
 
+#if TIRTC_RECORDER
+#include "recorder/binding.inc"
+#endif
+
 /* libliot_https owns a singleton worker.  Provisioning and AI token fetches
  * run in different application tasks, so every complete HTTP lifecycle must
  * be serialized, including stop/release/worker-settle. */
@@ -1627,6 +1636,9 @@ static int binding_normalize_http_base(char *url)
 
 static int binding_discover_services(void)
 {
+#if TIRTC_RECORDER
+    s_rec_service = false;
+#endif
     char response[BIND_HTTP_RESPONSE_MAX];
     cJSON *root;
     int http_status = 0;
@@ -1665,6 +1677,14 @@ static int binding_discover_services(void)
         memset(response, 0, sizeof(response));
         return BIND_ERR_DISCOVERY_JSON;
     }
+#if TIRTC_RECORDER
+    /* Discovery itself can use HTTP. Never send a recording or credentials
+     * to a different authority, even if the discovery response asks for it. */
+    const cJSON *rec_service = cJSON_GetObjectItemCaseSensitive(root, "recognition-srv");
+    s_rec_service = cJSON_IsString(rec_service) && rec_service->valuestring &&
+        (!strcmp(rec_service->valuestring, "http://" REC_HOST) ||
+         !strcmp(rec_service->valuestring, "https://" REC_HOST));
+#endif
     /* Older deployments do not advertise the optional WX VoIP service.
      * Binding/AI must remain usable there, while the WX worker reports OFF. */
     if (binding_copy_json_string(root, "voip-srv",

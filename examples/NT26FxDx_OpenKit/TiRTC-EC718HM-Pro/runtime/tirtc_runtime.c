@@ -140,6 +140,10 @@ static const demo_tirtc_listener_t * volatile
     s_feature_listeners[DEMO_TIRTC_FEATURE_COUNT];
 static const demo_tirtc_incoming_listener_t * volatile s_incoming_listener;
 static volatile bool s_admission_busy;
+#if TIRTC_RECORDER
+/* Local audio has no SDK session. Keep this reservation across a network restart. */
+static bool s_recording;
+#endif
 /* Protected by the same task critical section as s_connection. Revocation
  * requests cooperative cleanup; it never transfers the SDK handle. */
 static bool s_ai_standby_owned;
@@ -2620,6 +2624,9 @@ bool demo_tirtc_admission_try_enter(void)
         s_ai_standby_revoked = true;
     }
     else if (s_ready && !s_restart_required && !s_admission_busy &&
+#if TIRTC_RECORDER
+             !s_recording &&
+#endif
         s_connection.owner == DEMO_TIRTC_OWNER_NONE)
     {
         s_admission_busy = true;
@@ -2688,8 +2695,29 @@ static bool runtime_session_idle_locked(void)
            !s_connection.connect_callback_pending &&
            s_connection.expected_owner == DEMO_TIRTC_OWNER_NONE &&
            s_connection.users == 0U && s_reject_pending == 0U &&
+#if TIRTC_RECORDER
+           !s_recording &&
+#endif
            s_accept_callbacks_pending == 0U && !s_admission_busy;
 }
+
+#if TIRTC_RECORDER
+bool demo_tirtc_recorder_reserve(void)
+{
+    liot_rtos_enter_critical();
+    bool idle = runtime_session_idle_locked();
+    if (idle) s_recording = true;
+    liot_rtos_exit_critical();
+    return idle;
+}
+
+void demo_tirtc_recorder_release(void)
+{
+    liot_rtos_enter_critical();
+    s_recording = false;
+    liot_rtos_exit_critical();
+}
+#endif
 
 static bool runtime_standby_valid_locked(uint32_t generation)
 {

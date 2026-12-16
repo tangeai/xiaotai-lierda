@@ -141,6 +141,17 @@ static int free_mask(uint32_t *mask)
     return 0;
 }
 
+#if TIRTC_RECORDER
+int demo_audio_free_guard_rx_pending(void)
+{
+    liot_rtos_enter_critical();
+    int pending=s_stop_armed && !s_fault &&
+        (s_stop_confirmations==s_stop_baseline || ccioGetAudioServEnt()!=0);
+    liot_rtos_exit_critical();
+    return pending;
+}
+#endif
+
 int demo_audio_free_guard_reclaim(void)
 {
     uint32_t available = 0U;
